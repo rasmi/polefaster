@@ -179,7 +179,7 @@ fun LiveView(
             val o = toScreen(axisPx[0].toFloat(), axisPx[1].toFloat())
             drawCircle(p.axis, unit * 1.2f, o)
             drawCircle(p.axis, unit * 2.4f, o, style = Stroke(unit * 0.35f))
-            drawText(text.measure(if (within) "Axis on the pole" else "Axis", TextStyle(color = if (within) p.good else p.axis, fontSize = 14.sp), softWrap = false), topLeft = o + Offset(unit * 3f, -unit * 4.5f))
+            drawText(text.measure("Axis", TextStyle(color = if (within) p.good else p.axis, fontSize = 14.sp), softWrap = false), topLeft = o + Offset(unit * 3f, -unit * 4.5f))
         }
         if (img == null) {
             // Nothing yet: a faint ring where the image will be.

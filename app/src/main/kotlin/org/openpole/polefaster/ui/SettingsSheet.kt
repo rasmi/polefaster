@@ -82,19 +82,19 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
                 SegmentedButton(st.aimTruePole, { a.update { it.copy(aimTruePole = true) } }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("True pole") }
             }
             Text(
-                "The air lifts the pole's image by about 1′. Aiming at the refracted pole tracks best for imaging; the true pole is the geometric one.",
+                "Refracted pole tracks best.",
                 style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 6.dp),
             )
             if (st.savedAxis != null) {
-                TextButton(a.forgetAxis, Modifier.padding(top = 4.dp)) { Text("Forget the saved RA axis (after moving the camera)") }
+                TextButton(a.forgetAxis, Modifier.padding(top = 4.dp)) { Text("Forget saved axis") }
             }
             Divider()
             Header("Location")
             val place = s.place
             Text(
                 when {
-                    place == null -> "Not set. Needed only to split the error into altitude and azimuth."
-                    else -> String.format(Locale.US, "%.3f°, %.3f° (%s)", place.lat, place.lon, if (st.manualLat != null) "entered by hand" else if (s.gpsFix) "from GPS" else "last GPS fix")
+                    place == null -> "Not set"
+                    else -> String.format(Locale.US, "%.3f°, %.3f° (%s)", place.lat, place.lon, if (st.manualLat != null) "manual" else if (s.gpsFix) "GPS" else "last GPS fix")
                 },
                 style = MaterialTheme.typography.bodyLarge, color = p.dim,
             )
@@ -116,15 +116,15 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             Toggle("Red night mode", st.redNight) { v -> a.update { it.copy(redNight = v) } }
             Toggle("Dim the screen", st.dimScreen) { v -> a.update { it.copy(dimScreen = v) } }
             Divider()
-            Header("Testing and bug reports")
+            Header("Testing")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.kind == SourceKind.CAMERA) OutlinedButton(a.useSimulator) { Text("Try a simulated sky") }
                 else OutlinedButton(a.useCamera) { Text("Use the camera") }
-                OutlinedButton(a.replay) { Text("Replay a saved session") }
-                OutlinedButton(a.saveSession, enabled = s.snapshot != null) { Text("Save this session") }
+                OutlinedButton(a.replay) { Text("Replay a session") }
+                OutlinedButton(a.saveSession, enabled = s.snapshot != null) { Text("Save session") }
             }
             Text(
-                "PoleFaster ${BuildConfig.VERSION_NAME} · OpenPole firmware · star data from ESA's Hipparcos catalogue. Open source, MIT licence.",
+                "PoleFaster ${BuildConfig.VERSION_NAME} · Star data: ESA Hipparcos",
                 style = MaterialTheme.typography.bodyMedium, color = p.faint, modifier = Modifier.padding(vertical = 20.dp),
             )
         }

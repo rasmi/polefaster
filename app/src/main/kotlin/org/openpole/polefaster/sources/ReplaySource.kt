@@ -38,7 +38,7 @@ class ReplaySource(private val context: Context, private val uri: Uri, private v
                         _state.value = SourceState.Streaming(0.0, ++n, 0, "Replay")
                     }
                 }
-                _state.value = SourceState.Failed("End of the recorded session.")
+                _state.value = SourceState.Failed("End of the session.")
             } catch (e: Exception) {
                 _state.value = SourceState.Failed("Couldn't read that session file.")
             }

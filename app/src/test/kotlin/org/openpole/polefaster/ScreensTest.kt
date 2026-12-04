@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreensTest {
-    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
+    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val start = 1796360400000L
 
     private fun session(): List<Pair<Snapshot, Frame>> {

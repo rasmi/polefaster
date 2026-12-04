@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import org.openpole.polefaster.ManualStage
 import org.openpole.polefaster.SourceKind
 import org.openpole.polefaster.UiState
-import org.openpole.polefaster.core.align.AxisStage
 import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
 import org.openpole.polefaster.usb.SourceState
@@ -50,7 +49,6 @@ class StepActions(
     val remeasureAxis: () -> Unit,
     val keepAdjusting: () -> Unit,
     val restart: () -> Unit,
-    val saveSession: () -> Unit,
     val openSettings: () -> Unit,
     val simRotate: (Double) -> Unit,
     val simBolts: (Double, Double) -> Unit,
@@ -103,27 +101,20 @@ private fun CardBody(s: UiState, a: StepActions) {
         when (src) {
             SourceState.NoCamera -> {
                 Title("Plug in your PoleMaster")
-                Body("Connect it to this phone with a USB-C OTG cable. The sky appears in a few seconds.")
                 Actions { Secondary("Try a simulated sky", a.useSimulator) }
             }
-            SourceState.NeedsPermission -> {
-                Title("Allow USB access")
-                Body("Android asks once so PoleFaster can talk to the PoleMaster. Tap OK, and tick \"always\" so it won't ask again.")
-            }
+            SourceState.NeedsPermission -> Title("Allow USB access")
             SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> {
-                Title("Starting the camera…")
-                Body(
-                    when (src) {
-                        SourceState.LoadingFirmware -> "Loading PoleFaster's firmware into the PoleMaster's memory."
-                        SourceState.Restarting -> "The PoleMaster is restarting with the new firmware."
-                        else -> "Setting up the image sensor."
-                    },
-                )
+                Title("Connecting…")
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.accent, trackColor = LocalPalette.current.faint)
             }
             is SourceState.Failed -> {
-                Title(if (s.kind == SourceKind.REPLAY) "Replay finished" else "Camera problem")
-                Body(src.message)
+                if (s.kind == SourceKind.REPLAY) {
+                    Title("Replay finished")
+                } else {
+                    Title("Can't connect to the PoleMaster")
+                    Body(src.message)
+                }
                 Actions {
                     if (s.kind != SourceKind.CAMERA) Primary("Use the camera", a.useCamera)
                     else Secondary("Try a simulated sky", a.useSimulator)
@@ -135,42 +126,30 @@ private fun CardBody(s: UiState, a: StepActions) {
     }
     val snap = s.snapshot
     if (snap == null) {
-        Title("Waiting for the first image…")
-        Body("Exposures take about a second.")
+        Title("Starting…")
         return
     }
-    val m = s.manual
-    if (m != null) { ManualBody(s, a); return }
+    if (s.manual != null) { ManualBody(s, a); return }
     when (snap.phase) {
         Phase.SEARCHING -> {
             Title("Finding the pole…")
-            val pr = snap.problem
-            if (pr != null) {
-                Body("${pr.title}. ${pr.advice}")
-            } else {
-                Body("Looking for stars. Point the mount roughly at ${if (s.place?.lat?.let { it < 0 } == true) "the south celestial pole" else "Polaris"}.")
-            }
+            snap.problem?.let { Body(it.message) }
             if (s.unsolvedSeconds > 20 && snap.detection.stars.size >= 3) {
                 Actions { Secondary("Line up by hand", a.startManual) }
             }
         }
         Phase.AXIS -> {
-            Title("Rotate RA about 60°")
-            val rot = abs(snap.rotationDeg).roundToInt()
-            Body(
-                when (snap.axisStage) {
-                    AxisStage.KEEP_ROTATING -> "Turned $rot° so far. Keep going: about 60° is best, then hold still."
-                    AxisStage.SETTLING -> if (rot >= 3) "Turned $rot°. Hold still for a moment…" else "Hold still for a moment…"
-                    else -> "Loosen the RA clutch and turn the mount either way, then hold still. There's no button to press."
-                },
-            )
+            val rot = abs(snap.rotationDeg)
+            val enough = rot >= MIN_ROTATION_DEG
+            Title(if (enough) "Hold still" else "Rotate RA about 60°")
+            RotationMeter(rot, enough)
         }
         Phase.ADJUST -> {
             val g = snap.guidance
-            if (g == null) { Title("Adjusting"); Body("Waiting for a clear frame…") } else Readout(g, snap.guidanceSteady, snap.holdProgress, s.settings.thresholdArcmin)
-            Actions {
-                if (snap.usingSavedAxis) TextButton(a.remeasureAxis) { Text("Using your saved axis · Measure again", color = LocalPalette.current.dim) }
-                if (g?.altArcmin == null) TextButton(a.openSettings) { Text("Add your location for up/down and left/right", color = LocalPalette.current.dim) }
+            if (g == null) Title("Adjust the bolts") else Readout(g, snap.guidanceSteady, snap.holdProgress, s.settings.thresholdArcmin)
+            if (snap.usingSavedAxis || g?.altArcmin == null) Actions {
+                if (snap.usingSavedAxis) TextButton(a.remeasureAxis) { Text("Re-measure axis", color = LocalPalette.current.dim) }
+                if (g?.altArcmin == null) TextButton(a.openSettings) { Text("Add location", color = LocalPalette.current.dim) }
             }
         }
         Phase.DONE -> {
@@ -180,13 +159,30 @@ private fun CardBody(s: UiState, a: StepActions) {
                 Spacer(Modifier.width(12.dp))
                 Title("Aligned")
             }
-            if (r != null) Body("Error ${formatArcmin(r.errorArcmin)} · took ${formatDuration(r.elapsedMs)}. Unplugging returns the camera to stock.")
+            if (r != null) Body("${formatArcmin(r.errorArcmin)} in ${formatDuration(r.elapsedMs)}")
             Actions {
                 Primary("Keep adjusting", a.keepAdjusting)
-                Secondary("Save session", a.saveSession)
                 Secondary("Start over", a.restart)
             }
         }
+    }
+}
+
+private const val MIN_ROTATION_DEG = 30.0
+private const val GOOD_ROTATION_DEG = 60.0
+
+/** How far RA has turned, against the 60° the axis step wants. */
+@Composable
+private fun RotationMeter(rot: Double, enough: Boolean) {
+    val p = LocalPalette.current
+    val color = if (enough) p.good else p.accent
+    Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator(
+            { (rot / GOOD_ROTATION_DEG).toFloat().coerceIn(0f, 1f) },
+            Modifier.weight(1f), color = color, trackColor = p.faint,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text("${rot.roundToInt()}°", style = MaterialTheme.typography.titleMedium.merge(Mono), color = if (enough) p.good else p.ink, modifier = Modifier.width(44.dp))
     }
 }
 
@@ -201,15 +197,14 @@ private fun Readout(g: Guidance, steady: Boolean, hold: Double, threshold: Doubl
         Spacer(Modifier.height(6.dp))
         BoltRow("Azimuth", if (az >= 0) "right" else "left", if (az >= 0) 90f else 270f, abs(az), color, steady)
         Text(
-            "Total ${formatArcmin(g.totalArcmin)}" + if (!steady) " · checking…" else "",
+            "Total ${formatArcmin(g.totalArcmin)}",
             style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 8.dp),
         )
     } else {
         Text("Error ${formatArcmin(g.totalArcmin)}", style = MaterialTheme.typography.displaySmall.merge(Mono), color = color)
-        Body("Move the axis marker onto the pole marker with the altitude and azimuth bolts.")
     }
     if (within && hold > 0) {
-        Text("Hold steady…", color = p.good, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        Text("Hold steady", color = p.good, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
         LinearProgressIndicator({ hold.toFloat() }, Modifier.fillMaxWidth().padding(top = 6.dp), color = p.good, trackColor = p.faint)
     }
 }
@@ -237,31 +232,30 @@ private fun ManualBody(s: UiState, a: StepActions) {
     val m = s.manual!!
     when (m.stage) {
         ManualStage.TAP_STAR -> {
-            Title(if (m.taps.isEmpty()) "Tap a bright star" else "Rotate RA, then tap the same star")
-            Body(
+            Title(
                 when (m.taps.size) {
-                    0 -> "Lining up by hand. Pick a star you can follow as the mount turns."
-                    1 -> "Turn the mount about 30° in RA, hold still, and tap the same star again (1 of 3 taps done)."
-                    else -> "Turn about 30° more and tap it once more (2 of 3 taps done)."
+                    0 -> "Tap a bright star"
+                    1 -> "Rotate RA about 30°, then tap the same star"
+                    else -> "Rotate again and tap it once more"
                 },
             )
             Actions {
-                if (m.taps.isNotEmpty()) Secondary("Start the taps again", a.undoTaps)
-                Secondary("Back to automatic", a.stopManual)
+                if (m.taps.isNotEmpty()) Secondary("Start over", a.undoTaps)
+                Secondary("Cancel", a.stopManual)
             }
         }
         ManualStage.MATCH_CHART -> {
-            Title("Line up the star chart")
-            Body("Drag and twist with two fingers until the chart's circles sit on the stars. Polaris is the brightest one near the pole.")
+            Title("Line up the chart with the stars")
+            Body("Drag and twist with two fingers.")
             Actions {
-                Primary("It matches", a.chartMatched)
-                Secondary("Back to automatic", a.stopManual)
+                Primary("Done", a.chartMatched)
+                Secondary("Cancel", a.stopManual)
             }
         }
         ManualStage.ADJUST -> {
             val g = m.guidance
-            if (g == null) { Title("Adjusting"); Body("Waiting for a frame…") } else Readout(g, true, 0.0, s.settings.thresholdArcmin)
-            Actions { Secondary("Back to automatic", a.stopManual) }
+            if (g == null) Title("Adjust the bolts") else Readout(g, true, 0.0, s.settings.thresholdArcmin)
+            Actions { Secondary("Cancel", a.stopManual) }
         }
     }
 }

@@ -143,7 +143,7 @@ class PoleMasterCamera(
                 when {
                     ours != null -> if (permitted(ours)) openStream(ours)
                     stock != null -> if (permitted(stock)) loadFirmware(stock)
-                    qhy != null -> _state.value = SourceState.Failed("The PoleMaster is running QHY's firmware. Unplug it and plug it back in.")
+                    qhy != null -> _state.value = SourceState.Failed(REPLUG)
                     _state.value is SourceState.Restarting -> Unit
                     else -> _state.value = SourceState.NoCamera
                 }
@@ -167,7 +167,7 @@ class PoleMasterCamera(
     private suspend fun loadFirmware(d: UsbDevice) {
         _state.value = SourceState.LoadingFirmware
         val c = usb.openDevice(d)
-        if (c == null) { _state.value = SourceState.Failed("Couldn't open the PoleMaster."); return }
+        if (c == null) { _state.value = SourceState.Failed(REPLUG); return }
         try {
             val t0 = SystemClock.elapsedRealtime()
             check(loaderWrite(c, P.CPUCS, byteArrayOf(1))) { "the camera did not accept the firmware" }
@@ -178,7 +178,7 @@ class PoleMasterCamera(
             _state.value = SourceState.Restarting
         } catch (e: Exception) {
             Log.w(TAG, "firmware load failed", e)
-            _state.value = SourceState.Failed("Loading the camera firmware failed. Unplug the PoleMaster and plug it back in.")
+            _state.value = SourceState.Failed(REPLUG)
         } finally {
             c.close()
         }
@@ -190,7 +190,7 @@ class PoleMasterCamera(
                 if (usb.deviceList.values.any { P.isOpenPole(it.vendorId, it.productId) }) { rescan(); return@launch }
             }
             if (_state.value == SourceState.Restarting) {
-                _state.value = SourceState.Failed("The camera didn't restart with the new firmware. Unplug it and plug it back in.")
+                _state.value = SourceState.Failed(REPLUG)
             }
         }
     }
@@ -203,9 +203,9 @@ class PoleMasterCamera(
 
     private suspend fun openStream(d: UsbDevice) {
         _state.value = SourceState.Starting
-        val c = usb.openDevice(d) ?: run { _state.value = SourceState.Failed("Couldn't open the PoleMaster."); return }
+        val c = usb.openDevice(d) ?: run { _state.value = SourceState.Failed(REPLUG); return }
         val i = d.getInterface(0)
-        if (!c.claimInterface(i, true)) { c.close(); _state.value = SourceState.Failed("Couldn't claim the PoleMaster."); return }
+        if (!c.claimInterface(i, true)) { c.close(); _state.value = SourceState.Failed(REPLUG); return }
         val ep: UsbEndpoint = (0 until i.endpointCount).map { i.getEndpoint(it) }
             .firstOrNull { it.direction == UsbConstants.USB_DIR_IN && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
             ?: i.getEndpoint(0)
@@ -217,14 +217,14 @@ class PoleMasterCamera(
             check(command(c, P.startStream()))
         } catch (e: Exception) {
             c.releaseInterface(i); c.close()
-            _state.value = SourceState.Failed("The PoleMaster didn't respond. Unplug it and plug it back in.")
+            _state.value = SourceState.Failed(REPLUG)
             return
         }
         connection = c; iface = i; device = d
         val status = ByteArray(64)
         val highSpeed = c.controlTransfer(P.TYPE_VENDOR_IN, P.REQ_STATUS, 0, 0, status, 64, 1000) == 64 &&
             P.parseStatus(status).highSpeed
-        val label = if (highSpeed) "PoleMaster" else "PoleMaster (USB 1.1: slow)"
+        val label = if (highSpeed) "PoleMaster" else "PoleMaster (slow USB)"
         _state.value = SourceState.Streaming(0.0, 0, 0, label)
         streamThread = Thread({ streamLoop(c, ep, label) }, "polemaster-stream").also { it.start() }
     }
@@ -272,7 +272,7 @@ class PoleMasterCamera(
         } catch (e: Exception) {
             if (connection === c) {
                 Log.w(TAG, "stream stopped", e)
-                _state.value = SourceState.Failed("Lost the camera's video stream. Check the cable.")
+                _state.value = SourceState.Failed("Connection lost. Check the cable.")
             }
         } finally {
             requests.forEach { r -> quietly { r.cancel(); r.close() } }
@@ -304,6 +304,7 @@ class PoleMasterCamera(
     companion object {
         private const val TAG = "PoleMaster"
         const val FIRMWARE_ASSET = "openpole.hex"
+        private const val REPLUG = "Unplug the PoleMaster and plug it back in."
         private const val ACTION_PERMISSION = "org.openpole.polefaster.USB_PERMISSION"
         private const val QUEUED = 100
         private const val READ_SIZE = 16 * 1024

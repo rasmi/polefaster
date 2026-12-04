@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             useSimulator = vm::useSimulator, useCamera = vm::useCamera,
             startManual = vm::startManual, stopManual = vm::stopManual, undoTaps = vm::manualUndoTaps, chartMatched = vm::chartMatched,
             remeasureAxis = vm::remeasureAxis, keepAdjusting = { vm.keepAdjusting() }, restart = { vm.restart() },
-            saveSession = vm::saveSession, openSettings = { vm.showSettings(true) },
+            openSettings = { vm.showSettings(true) },
             simRotate = { d -> vm.simulator?.sim?.rotateRa(d) }, simBolts = { alt, az -> vm.simulator?.sim?.adjust(alt, az) },
         )
         val settings = SettingsActions(

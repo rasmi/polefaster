@@ -36,9 +36,9 @@ fun StatusChip(s: UiState, modifier: Modifier = Modifier) {
             (if (src.dropped > 0) p.warn else p.good) to parts.joinToString(" · ")
         }
         SourceState.NoCamera -> p.faint to "No camera"
-        SourceState.NeedsPermission -> p.warn to "Waiting for USB permission"
-        SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> p.accent to "Starting camera"
-        is SourceState.Failed -> p.warn to "Camera problem"
+        SourceState.NeedsPermission -> p.warn to "Waiting for USB access"
+        SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> p.accent to "Connecting"
+        is SourceState.Failed -> p.warn to "Not connected"
     }
     Row(
         modifier.clip(RoundedCornerShape(50)).background(p.card).padding(horizontal = 14.dp, vertical = 8.dp),
