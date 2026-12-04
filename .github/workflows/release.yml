@@ -1,0 +1,43 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish a signed APK on GitHub Releases.
+# Needs these repository secrets: POLEFASTER_KEYSTORE_BASE64 (the keystore,
+# base64-encoded), POLEFASTER_KEYSTORE_PASSWORD, POLEFASTER_KEY_ALIAS and
+# POLEFASTER_KEY_PASSWORD.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install SDCC 4.2.0
+        run: sudo apt-get update && sudo apt-get install -y sdcc
+      - name: Build the signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.POLEFASTER_KEYSTORE_BASE64 }}
+          POLEFASTER_KEYSTORE_PASSWORD: ${{ secrets.POLEFASTER_KEYSTORE_PASSWORD }}
+          POLEFASTER_KEY_ALIAS: ${{ secrets.POLEFASTER_KEY_ALIAS }}
+          POLEFASTER_KEY_PASSWORD: ${{ secrets.POLEFASTER_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "The signing secrets are not set"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          POLEFASTER_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew :core:test :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "PoleFaster-${GITHUB_REF_NAME}.apk"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "PoleFaster-${GITHUB_REF_NAME}.apk" --title "PoleFaster $GITHUB_REF_NAME" --generate-notes

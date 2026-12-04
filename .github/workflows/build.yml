@@ -1,0 +1,42 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install SDCC 4.2.0 (builds the OpenPole firmware)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sdcc
+          sdcc --version | head -1
+      - name: Test the alignment core
+        run: ./gradlew :core:test
+      - name: Build the APKs and render the screens
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: polefaster-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openpole-firmware
+          path: usb/build/openpole/openpole.hex
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: app/build/screenshots/

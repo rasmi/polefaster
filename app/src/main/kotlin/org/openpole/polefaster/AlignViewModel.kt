@@ -1,0 +1,344 @@
+package org.openpole.polefaster
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.openpole.polefaster.core.align.AlignmentEngine
+import org.openpole.polefaster.core.align.AutoExposure
+import org.openpole.polefaster.core.align.Circle
+import org.openpole.polefaster.core.align.EngineConfig
+import org.openpole.polefaster.core.align.Guidance
+import org.openpole.polefaster.core.align.GuidanceMath
+import org.openpole.polefaster.core.align.ManualTemplate
+import org.openpole.polefaster.core.align.Phase
+import org.openpole.polefaster.core.align.Snapshot
+import org.openpole.polefaster.core.image.Frame
+import org.openpole.polefaster.core.session.SessionFile
+import org.openpole.polefaster.core.sky.Astro
+import org.openpole.polefaster.core.sky.Catalog
+import org.openpole.polefaster.sources.ReplaySource
+import org.openpole.polefaster.ui.FrameImage
+import org.openpole.polefaster.sources.SimulatedSource
+import org.openpole.polefaster.usb.FrameSource
+import org.openpole.polefaster.usb.PoleMasterCamera
+import org.openpole.polefaster.usb.SourceState
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.max
+
+enum class SourceKind { CAMERA, SIMULATOR, REPLAY }
+
+enum class ManualStage { TAP_STAR, MATCH_CHART, ADJUST }
+
+class ChartDot(val x: Float, val y: Float, val mag: Float, val name: String?)
+
+/** The by-hand fallback: three taps for the axis, then a star chart lined up on the image. */
+data class ManualUi(
+    val stage: ManualStage,
+    val taps: List<DoubleArray>,
+    val axis: DoubleArray?,
+    val chart: List<ChartDot>,
+    val poleX: Double,
+    val poleY: Double,
+    val guidance: Guidance?,
+)
+
+data class UiState(
+    val kind: SourceKind = SourceKind.CAMERA,
+    val source: SourceState = SourceState.NoCamera,
+    val snapshot: Snapshot? = null,
+    val image: ImageBitmap? = null,
+    val imageWidth: Int = Frame.POLEMASTER_WIDTH,
+    val imageHeight: Int = Frame.POLEMASTER_HEIGHT,
+    val exposureMs: Int = 1000,
+    val gain: Int = 50,
+    val settings: AppSettings = AppSettings(),
+    val place: Place? = null,
+    val gpsFix: Boolean = false,
+    val manual: ManualUi? = null,
+    val showGuide: Boolean = false,
+    val showSettings: Boolean = false,
+    /** Seconds the sky has gone unsolved, for suggesting the manual mode. */
+    val unsolvedSeconds: Int = 0,
+    val savedSession: File? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AlignViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = SettingsStore(app)
+    private val location = LocationHelper(app)
+    val feedback = Feedback(app)
+    private val _ui = MutableStateFlow(UiState(settings = store.load()).let { it.copy(showGuide = !it.settings.guideSeen, place = it.settings.place(null)) })
+    val ui: StateFlow<UiState> = _ui
+
+    private val catalog: Catalog by lazy { Catalog.bundled() }
+    private var engine: AlignmentEngine? = null
+    private val worker = Dispatchers.Default.limitedParallelism(1)
+    private val camera = PoleMasterCamera(app, viewModelScope)
+    private var source: FrameSource = camera
+    private var collectJob: Job? = null
+    private var stateJob: Job? = null
+    private val ae = AutoExposure()
+    private var started = false
+    private var gps: Place? = null
+    /** Time of the last solved frame (or of the first frame), for the "can't solve" hint. */
+    private var sinceMs = 0L
+    private var template: ManualTemplate? = null
+    private val recent = ArrayDeque<Frame>()
+    private val log = StringBuilder()
+    private var lastPhase: Phase? = null
+
+    init {
+        refreshLocation()
+        viewModelScope.launch(worker) {
+            val e = AlignmentEngine(catalog, engineConfig(_ui.value))
+            engine = e
+            e.prepare(System.currentTimeMillis())
+        }
+        attach(camera)
+        viewModelScope.launch { feedbackLoop() }
+    }
+
+    private fun engineConfig(s: UiState) = EngineConfig(
+        thresholdArcmin = s.settings.thresholdArcmin,
+        aimTruePole = s.settings.aimTruePole,
+        latDeg = s.place?.lat, lonDeg = s.place?.lon,
+        savedAxis = if (s.kind == SourceKind.CAMERA) s.settings.savedAxis else null,
+    )
+
+    fun refreshLocation() {
+        location.request { p ->
+            gps = p
+            updateSettings { it.copy(lastLat = p.lat, lastLon = p.lon) }
+            _ui.update { it.copy(gpsFix = true) }
+        }
+    }
+
+    fun hasLocationPermission() = location.hasPermission()
+
+    // ---- Lifecycle and sources ----
+
+    fun onStart() { started = true; source.start() }
+
+    fun onStop() { started = false; source.stop() }
+
+    fun onUsbIntent(intent: android.content.Intent) = camera.onUsbIntent(intent)
+
+    fun useCamera() = switchTo(camera, SourceKind.CAMERA)
+
+    fun useSimulator() {
+        val p = _ui.value.place ?: Place(50.0, 0.0, false)
+        switchTo(SimulatedSource(catalog, p.lat, p.lon, viewModelScope), SourceKind.SIMULATOR)
+    }
+
+    fun replay(uri: Uri) = switchTo(ReplaySource(getApplication(), uri, viewModelScope), SourceKind.REPLAY)
+
+    val simulator: SimulatedSource? get() = source as? SimulatedSource
+
+    private fun switchTo(s: FrameSource, kind: SourceKind) {
+        source.stop()
+        source = s
+        _ui.update { it.copy(kind = kind, snapshot = null, image = null, manual = null, savedSession = null) }
+        template = null
+        sinceMs = 0L
+        viewModelScope.launch(worker) {
+            engine?.updateConfig(engineConfig(_ui.value))
+            engine?.restart()
+        }
+        attach(s)
+        if (started) s.start()
+    }
+
+    private fun attach(s: FrameSource) {
+        collectJob?.cancel(); stateJob?.cancel()
+        stateJob = viewModelScope.launch { s.state.collect { st -> _ui.update { it.copy(source = st) } } }
+        collectJob = viewModelScope.launch(worker) {
+            // Drop frames while busy so the live view never falls behind.
+            s.frames.buffer(1, BufferOverflow.DROP_OLDEST).collect { process(it, s) }
+        }
+        val st = _ui.value.settings
+        if (st.autoExposure) s.setExposure(ae.exposureMs, ae.gain) else s.setExposure(st.exposureMs, st.gain)
+    }
+
+    // ---- Frame processing ----
+
+    private fun process(frame: Frame, s: FrameSource) {
+        val e = engine ?: return
+        val snap = e.process(frame)
+        val st = _ui.value
+        if (st.settings.autoExposure && st.kind != SourceKind.REPLAY) {
+            if (ae.update(snap.detection, frame.exposureUs, frame.gain, snap.solution != null)) s.setExposure(ae.exposureMs, ae.gain)
+        }
+        // Remember a newly measured axis for this camera and mount.
+        val axis = e.axis
+        if (st.kind == SourceKind.CAMERA && axis != null && !snap.usingSavedAxis && axis != st.settings.savedAxis && snap.phase != Phase.AXIS) {
+            updateSettings { it.copy(savedAxis = axis) }
+        }
+        record(frame, snap)
+        val manual = st.manual?.let { manualStep(it, snap, frame) }
+        val image = render(frame, snap, st.settings.redNight)
+        if (sinceMs == 0L || snap.solution != null) sinceMs = frame.timeMs
+        val unsolved = ((frame.timeMs - sinceMs) / 1000).toInt()
+        _ui.update {
+            it.copy(
+                snapshot = snap, image = image, imageWidth = frame.width, imageHeight = frame.height,
+                exposureMs = frame.exposureUs / 1000, gain = frame.gain, manual = manual,
+                unsolvedSeconds = unsolved,
+            )
+        }
+        if (snap.phase == Phase.DONE && lastPhase != Phase.DONE && st.settings.haptics) feedback.success()
+        lastPhase = snap.phase
+    }
+
+    private val frameImage = FrameImage()
+
+    private fun render(f: Frame, s: Snapshot, red: Boolean): ImageBitmap = frameImage.render(f, s.detection, red)
+
+    private fun record(f: Frame, s: Snapshot) {
+        recent.addLast(f)
+        while (recent.size > 20) recent.removeFirst()
+        val g = s.guidance
+        log.append("${f.timeMs} seq=${f.seq} exp=${f.exposureUs} gain=${f.gain} phase=${s.phase} stars=${s.detection.stars.size} ")
+            .append("bg=${"%.1f".format(s.detection.background)} matches=${s.solution?.matches?.size ?: 0} ")
+            .append("rms=${s.solution?.rmsPx?.let { "%.2f".format(it) } ?: "-"} solveMs=${s.solveMs} ")
+            .append("error=${g?.totalArcmin?.let { "%.2f".format(it) } ?: "-"} alt=${g?.altArcmin?.let { "%.2f".format(it) } ?: "-"} az=${g?.azArcmin?.let { "%.2f".format(it) } ?: "-"} ")
+            .append("problem=${s.problem ?: "-"}\n")
+        if (log.length > 400_000) log.delete(0, 100_000)
+    }
+
+    /** Writes the recent frames and the log to a session file for sharing. */
+    fun saveSession() {
+        viewModelScope.launch(worker) {
+            val dir = File(getApplication<Application>().getExternalFilesDir(null), "sessions").also { it.mkdirs() }
+            val name = "polefaster-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".pfs"
+            val file = File(dir, name)
+            val st = _ui.value
+            SessionFile.Writer(file.outputStream()).use { w ->
+                w.log(System.currentTimeMillis(), "PoleFaster ${BuildConfig.VERSION_NAME}, source ${st.kind}, place ${st.place}, settings ${st.settings.copy(savedAxis = null)}, axis ${engine?.axis}")
+                w.log(System.currentTimeMillis(), log.toString())
+                recent.forEach { w.frame(it) }
+            }
+            _ui.update { it.copy(savedSession = file) }
+        }
+    }
+
+    fun clearSavedSession() = _ui.update { it.copy(savedSession = null) }
+
+    // ---- Flow controls ----
+
+    fun remeasureAxis() { viewModelScope.launch(worker) { engine?.remeasureAxis() }; updateSettings { it.copy(savedAxis = null) } }
+    fun restart() = viewModelScope.launch(worker) { engine?.restart(); _ui.update { it.copy(manual = null) } }
+    fun keepAdjusting() = viewModelScope.launch(worker) { engine?.keepAdjusting() }
+
+    // ---- Manual fallback ----
+
+    fun startManual() {
+        val st = _ui.value
+        val t = System.currentTimeMillis()
+        val north = st.snapshot?.north ?: ((st.place?.lat ?: 1.0) >= 0)
+        val pole = Astro.cip(t).let { if (north) it else -it }
+        val sol = st.snapshot?.solution
+        template = ManualTemplate(catalog.forDate(t, north), pole, st.imageWidth, st.imageHeight, sol?.scaleArcsec ?: 30.0, sol?.wcs?.parity ?: 1)
+        _ui.update { it.copy(manual = ManualUi(ManualStage.TAP_STAR, emptyList(), null, chartDots(), template!!.poleX, template!!.poleY, null)) }
+    }
+
+    fun stopManual() { template = null; _ui.update { it.copy(manual = null) } }
+
+    /** A tap on the image while in manual mode, in image pixels. */
+    fun manualTap(x: Double, y: Double) {
+        val m = _ui.value.manual ?: return
+        if (m.stage != ManualStage.TAP_STAR) return
+        // Snap to the nearest detected star.
+        val star = _ui.value.snapshot?.detection?.stars?.minByOrNull { hypot(it.x - x, it.y - y) }
+            ?.takeIf { hypot(it.x - x, it.y - y) < 40 }
+        val p = star?.let { doubleArrayOf(it.x, it.y) } ?: doubleArrayOf(x, y)
+        val taps = m.taps + listOf(p)
+        if (taps.size < 3) { _ui.update { it.copy(manual = m.copy(taps = taps)) }; return }
+        val center = Circle.through(taps[0], taps[1], taps[2])
+        if (center == null) { _ui.update { it.copy(manual = m.copy(taps = emptyList())) }; return }
+        _ui.update { it.copy(manual = m.copy(taps = taps, axis = center, stage = ManualStage.MATCH_CHART)) }
+    }
+
+    fun manualUndoTaps() { _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(taps = emptyList(), axis = null, stage = ManualStage.TAP_STAR)) } } }
+
+    /** Drag or turn the chart (pixels and radians, from gestures). */
+    fun moveChart(dx: Double, dy: Double, rotate: Double) {
+        val t = template ?: return
+        t.poleX += dx; t.poleY += dy; t.rotation += rotate
+        _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(chart = chartDots(), poleX = t.poleX, poleY = t.poleY)) } }
+    }
+
+    fun chartMatched() { _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(stage = ManualStage.ADJUST)) } } }
+
+    private fun chartDots(): List<ChartDot> {
+        val t = template ?: return emptyList()
+        return t.chart.map { c -> val p = t.toPixel(c); ChartDot(p[0].toFloat(), p[1].toFloat(), c.mag, c.name) }
+    }
+
+    private fun manualStep(m: ManualUi, snap: Snapshot, frame: Frame): ManualUi {
+        val t = template ?: return m
+        if (m.stage == ManualStage.ADJUST) t.follow(snap.detection.stars)
+        val axis = m.axis
+        val st = _ui.value
+        val guidance = if (m.stage == ManualStage.ADJUST && axis != null) {
+            val zen = st.place?.let { GuidanceMath.zenithGcrs(frame.timeMs, it.lat, it.lon) }
+            GuidanceMath.compute(t.toWcs(), axis[0], axis[1], t.pole, zen)
+        } else null
+        return m.copy(chart = chartDots(), poleX = t.poleX, poleY = t.poleY, guidance = guidance)
+    }
+
+    // ---- Settings ----
+
+    fun updateSettings(block: (AppSettings) -> AppSettings) {
+        val s = block(_ui.value.settings)
+        store.save(s)
+        _ui.update { it.copy(settings = s, place = s.place(gps)) }
+        val cfg = engineConfig(_ui.value)
+        viewModelScope.launch(worker) { engine?.updateConfig(cfg) }
+        if (!s.autoExposure) source.setExposure(s.exposureMs, s.gain)
+    }
+
+    fun showGuide(show: Boolean) {
+        _ui.update { it.copy(showGuide = show) }
+        if (!show && !_ui.value.settings.guideSeen) updateSettings { it.copy(guideSeen = true) }
+    }
+
+    fun showSettings(show: Boolean) = _ui.update { it.copy(showSettings = show) }
+
+    // ---- Haptics and sound ----
+
+    private suspend fun feedbackLoop() {
+        while (true) {
+            val st = _ui.value
+            val s = st.snapshot
+            val g = st.manual?.guidance ?: s?.guidance
+            val active = g != null && (st.manual?.stage == ManualStage.ADJUST || (s?.phase == Phase.ADJUST && s.guidanceSteady))
+            if (active && (st.settings.haptics || st.settings.sound)) {
+                if (st.settings.haptics) feedback.tick()
+                if (st.settings.sound) withContext(Dispatchers.Default) { feedback.beep(g.totalArcmin, st.settings.thresholdArcmin) }
+                delay(feedback.intervalMs(g.totalArcmin))
+            } else {
+                delay(300)
+            }
+        }
+    }
+
+    override fun onCleared() { source.stop() }
+}

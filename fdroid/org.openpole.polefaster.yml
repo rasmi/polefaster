@@ -1,0 +1,28 @@
+# Draft F-Droid build recipe, for submitting to fdroiddata once a release is tagged.
+Categories:
+  - Science & Education
+License: MIT
+SourceCode: https://github.com/rasmi/polefaster
+IssueTracker: https://github.com/rasmi/polefaster/issues
+
+AutoName: PoleFaster
+
+RepoType: git
+Repo: https://github.com/rasmi/polefaster.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: app
+    submodules: true
+    sudo:
+      - apt-get update
+      - apt-get install -y sdcc
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

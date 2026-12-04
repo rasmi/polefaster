@@ -1,0 +1,60 @@
+package org.openpole.polefaster.sources
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.openpole.polefaster.core.image.Frame
+import org.openpole.polefaster.core.sim.SimConfig
+import org.openpole.polefaster.core.sim.SkySimulator
+import org.openpole.polefaster.core.sky.Catalog
+import org.openpole.polefaster.usb.FrameSource
+import org.openpole.polefaster.usb.SourceState
+
+/**
+ * A PoleMaster on a badly aligned mount, simulated from the real catalog,
+ * so the whole flow can be tried indoors. The mount's RA axis and bolts
+ * are turned with on-screen controls.
+ */
+class SimulatedSource(catalog: Catalog, latDeg: Double, lonDeg: Double, private val scope: CoroutineScope) : FrameSource {
+    val sim = SkySimulator(
+        catalog,
+        SimConfig(latDeg = latDeg, lonDeg = lonDeg, altErrorArcmin = 75.0, azErrorArcmin = -110.0, seed = (System.currentTimeMillis() % 1000).toInt()),
+    )
+    private val _state = MutableStateFlow<SourceState>(SourceState.Starting)
+    override val state: StateFlow<SourceState> = _state
+    private val _frames = MutableSharedFlow<Frame>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val frames: SharedFlow<Frame> = _frames
+    @Volatile private var exposureMs = 1000
+    @Volatile private var gain = 50
+    private var job: Job? = null
+    private var count = 0L
+
+    override fun start() {
+        if (job != null) return
+        job = scope.launch(Dispatchers.Default) {
+            var last = System.currentTimeMillis()
+            while (isActive) {
+                val e = exposureMs
+                delay(e.toLong() + 130)
+                val now = System.currentTimeMillis()
+                val f = sim.render(now - 130 - e / 2, e * 1000, gain)
+                _frames.emit(f)
+                count++
+                _state.value = SourceState.Streaming(1000.0 / (now - last).coerceAtLeast(1), count, 0, "Simulated sky")
+                last = now
+            }
+        }
+    }
+
+    override fun stop() { job?.cancel(); job = null; _state.value = SourceState.NoCamera }
+
+    override fun setExposure(exposureMs: Int, gain: Int) { this.exposureMs = exposureMs; this.gain = gain }
+}

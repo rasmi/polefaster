@@ -1,0 +1,3 @@
+[submodule "openpole"]
+	path = openpole
+	url = https://github.com/rasmi/openpole.git

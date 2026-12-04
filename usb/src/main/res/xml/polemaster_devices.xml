@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PoleMaster before firmware load (QHY's ID), and after loading OpenPole (pid.codes IDs). -->
+<resources>
+    <usb-device vendor-id="5656" product-id="2368" />
+    <usb-device vendor-id="4617" product-id="35093" />
+    <usb-device vendor-id="4617" product-id="1" />
+</resources>
