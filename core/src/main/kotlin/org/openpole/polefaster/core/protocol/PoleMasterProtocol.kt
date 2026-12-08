@@ -60,7 +60,11 @@ object PoleMasterProtocol {
     fun stopStream() = command(0xA6, 0x22)
 
     /** D2 status block fields the app shows. */
-    class Status(val clockMhz: Int, val exposureUs: Long, val firmwareDate: String, val width: Int, val height: Int, val bitsPerPixel: Int, val highSpeed: Boolean)
+    class Status(
+        val clockMhz: Int, val exposureUs: Long, val firmwareDate: String, val width: Int, val height: Int, val bitsPerPixel: Int, val highSpeed: Boolean,
+        /** Byte 34: 1 once a D1 A0 has finished setting up the sensor. Always 0 on QHY's firmware. */
+        val sensorReady: Boolean,
+    )
 
     fun parseStatus(b: ByteArray): Status {
         require(b.size >= 64)
@@ -72,6 +76,7 @@ object PoleMasterProtocol {
             exposureUs = u32(5),
             firmwareDate = "%04d-%02d-%02d".format(2000 + u8(9), u8(10), u8(11)),
             width = u16(28), height = u16(30), bitsPerPixel = u8(32), highSpeed = u8(33) == 2,
+            sensorReady = u8(34) == 1,
         )
     }
 

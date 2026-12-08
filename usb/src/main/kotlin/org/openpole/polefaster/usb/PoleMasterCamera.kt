@@ -66,12 +66,6 @@ class PoleMasterCamera(
     @Volatile private var connection: UsbDeviceConnection? = null
     @Volatile private var device: UsbDevice? = null
     @Volatile private var streamThread: Thread? = null
-    /**
-     * True from loading the firmware until the first start after it. Only then is the sensor
-     * reset and initialized (D1 A0): sent to a camera that has already streamed, A0 leaves the
-     * sensor running with no frame signal. Every later start reuses the sensor as it is.
-     */
-    @Volatile private var sensorNeedsInit = false
     private var watchJob: Job? = null
     private var permissionAsked: String? = null
 
@@ -188,7 +182,6 @@ class PoleMasterCamera(
             // Releasing reset makes the camera drop off the bus, so this write may report an error.
             loaderWrite(c, P.CPUCS, byteArrayOf(0))
             Log.i(TAG, "firmware loaded in ${SystemClock.elapsedRealtime() - t0} ms")
-            sensorNeedsInit = true
             _state.value = SourceState.Restarting
         } catch (e: Exception) {
             Log.w(TAG, "firmware load failed", e)
@@ -212,6 +205,11 @@ class PoleMasterCamera(
     private fun loaderWrite(c: UsbDeviceConnection, addr: Int, data: ByteArray): Boolean =
         c.controlTransfer(P.TYPE_VENDOR_OUT, P.REQ_FIRMWARE_LOAD, addr, 0, data, data.size, 1000) == data.size
 
+    private fun readStatus(c: UsbDeviceConnection): P.Status? {
+        val b = ByteArray(64)
+        return if (c.controlTransfer(P.TYPE_VENDOR_IN, P.REQ_STATUS, 0, 0, b, 64, 1000) == 64) P.parseStatus(b) else null
+    }
+
     private fun command(c: UsbDeviceConnection, cmd: ByteArray): Boolean =
         c.controlTransfer(P.TYPE_VENDOR_OUT, P.REQ_COMMAND, 0, 0, cmd, cmd.size, 1000) == cmd.size
 
@@ -224,9 +222,11 @@ class PoleMasterCamera(
             .firstOrNull { it.direction == UsbConstants.USB_DIR_IN && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
             ?: i.getEndpoint(0)
         try {
-            if (sensorNeedsInit) {
+            // Set up the sensor (D1 A0) only if the firmware says it isn't yet. Sent to a sensor
+            // that is already running, A0 leaves it with no frame signal; D2 byte 34 tells them apart.
+            val st = checkNotNull(readStatus(c)) { "no status from the camera" }
+            if (!st.sensorReady) {
                 check(command(c, P.init()))
-                sensorNeedsInit = false
                 delay(500)
             }
             check(command(c, P.exposure(exposureUs)))
@@ -238,9 +238,7 @@ class PoleMasterCamera(
             return
         }
         connection = c; device = d
-        val status = ByteArray(64)
-        val highSpeed = c.controlTransfer(P.TYPE_VENDOR_IN, P.REQ_STATUS, 0, 0, status, 64, 1000) == 64 &&
-            P.parseStatus(status).highSpeed
+        val highSpeed = readStatus(c)?.highSpeed == true
         val label = if (highSpeed) "PoleMaster" else "PoleMaster (slow USB)"
         _state.value = SourceState.Streaming(0.0, 0, 0, label)
         streamThread = Thread({ streamLoop(c, i, ep, label) }, "polemaster-stream").also { it.start() }

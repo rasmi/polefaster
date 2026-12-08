@@ -71,6 +71,9 @@ class ProtocolTest {
         val s = PoleMasterProtocol.parseStatus(b)
         assertEquals(24, s.clockMhz); assertEquals(20_000L, s.exposureUs); assertEquals("2017-10-13", s.firmwareDate)
         assertEquals(1280, s.width); assertEquals(960, s.height); assertEquals(true, s.highSpeed)
+        assertEquals(false, s.sensorReady)
+        b[34] = 1
+        assertEquals(true, PoleMasterProtocol.parseStatus(b).sensorReady)
     }
 
     private val marker = byteArrayOf(0xAA.toByte(), 0x11, 0xCC.toByte(), 0xEE.toByte(), 0)
