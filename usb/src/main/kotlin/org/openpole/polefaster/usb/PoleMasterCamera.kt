@@ -300,6 +300,8 @@ class PoleMasterCamera(
     /** Stops the stream thread, which closes the connection, and waits a bounded time for it. */
     private fun closeStream() {
         val t = streamThread
+        // Leave the camera idle rather than streaming into full buffers.
+        connection?.let { c -> quietly { command(c, P.stopStream()) } }
         connection = null
         streamThread = null
         device = null; permissionAsked = null

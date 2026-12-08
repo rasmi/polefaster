@@ -56,6 +56,9 @@ object PoleMasterProtocol {
     /** A6 00: (re)start streaming cleanly at the next frame start. */
     fun startStream() = command(0xA6, 0x00)
 
+    /** A6 22: stop the sensor streaming (clears its stream bit), so nothing fills the FIFO while no one reads. */
+    fun stopStream() = command(0xA6, 0x22)
+
     /** D2 status block fields the app shows. */
     class Status(val clockMhz: Int, val exposureUs: Long, val firmwareDate: String, val width: Int, val height: Int, val bitsPerPixel: Int, val highSpeed: Boolean)
 
