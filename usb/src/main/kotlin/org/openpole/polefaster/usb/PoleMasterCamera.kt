@@ -66,6 +66,12 @@ class PoleMasterCamera(
     @Volatile private var connection: UsbDeviceConnection? = null
     @Volatile private var device: UsbDevice? = null
     @Volatile private var streamThread: Thread? = null
+    /**
+     * True from loading the firmware until the first start after it. Only then is the sensor
+     * reset and initialized (D1 A0): sent to a camera that has already streamed, A0 leaves the
+     * sensor running with no frame signal. Every later start reuses the sensor as it is.
+     */
+    @Volatile private var sensorNeedsInit = false
     private var watchJob: Job? = null
     private var permissionAsked: String? = null
 
@@ -182,6 +188,7 @@ class PoleMasterCamera(
             // Releasing reset makes the camera drop off the bus, so this write may report an error.
             loaderWrite(c, P.CPUCS, byteArrayOf(0))
             Log.i(TAG, "firmware loaded in ${SystemClock.elapsedRealtime() - t0} ms")
+            sensorNeedsInit = true
             _state.value = SourceState.Restarting
         } catch (e: Exception) {
             Log.w(TAG, "firmware load failed", e)
@@ -217,8 +224,11 @@ class PoleMasterCamera(
             .firstOrNull { it.direction == UsbConstants.USB_DIR_IN && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
             ?: i.getEndpoint(0)
         try {
-            check(command(c, P.init()))
-            delay(500)
+            if (sensorNeedsInit) {
+                check(command(c, P.init()))
+                sensorNeedsInit = false
+                delay(500)
+            }
             check(command(c, P.exposure(exposureUs)))
             check(command(c, P.gain(gain)))
             check(command(c, P.startStream()))
@@ -300,8 +310,9 @@ class PoleMasterCamera(
     /** Stops the stream thread, which closes the connection, and waits a bounded time for it. */
     private fun closeStream() {
         val t = streamThread
-        // Leave the camera idle rather than streaming into full buffers.
-        connection?.let { c -> quietly { command(c, P.stopStream()) } }
+        // Nothing is sent to the camera: the sensor keeps streaming, and the next start resumes
+        // it with A6 00, which resets the FIFO. (A6 22 would stop the sensor, and nothing
+        // short of A0 is known to restart it.)
         connection = null
         streamThread = null
         device = null; permissionAsked = null
