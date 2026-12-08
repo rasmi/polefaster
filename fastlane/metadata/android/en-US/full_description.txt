@@ -6,7 +6,7 @@ It recognises the stars around the pole automatically, finds your mount's RA axi
 * Northern and southern hemispheres
 * Night-safe red display
 * Works fully offline
-* Loads its own open-source firmware (OpenPole) into the camera's memory; the camera returns to stock when you unplug it
+* Loads its own open-source firmware (OpenPole) into the camera's memory; nothing is written to the camera, and unplugging it clears the firmware
 * A simulated sky to try it without a camera
 
 PoleFaster is not affiliated with QHYCCD.

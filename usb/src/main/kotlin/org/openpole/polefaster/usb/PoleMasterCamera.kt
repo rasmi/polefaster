@@ -40,8 +40,13 @@ import java.util.concurrent.TimeoutException
  * On plug-in the camera shows up as 1618:0940 with no firmware. We hold its
  * CPU in reset, write OpenPole (bundled in the APK) into its RAM and let it
  * run; it re-enumerates with OpenPole's ID, and we start streaming. Nothing
- * is ever written to the camera's EEPROM. On [stop] the firmware hands USB
- * back to the chip's loader, so the camera is stock again.
+ * is ever written to the camera's EEPROM.
+ *
+ * The loader request (0xA0) goes only to the stock camera. The FX2 core
+ * answers it itself, so sent to a running OpenPole it would freeze the CPU
+ * and leave the camera hung on the bus (FX2 TRM v2.1 §3.8). On [stop] we just
+ * close the connection: OpenPole keeps running until the camera loses power,
+ * and the next start picks it up as it is.
  */
 class PoleMasterCamera(
     context: Context,
@@ -109,7 +114,7 @@ class PoleMasterCamera(
         running = false
         watchJob?.cancel()
         if (receiverRegistered) { quietly { app.unregisterReceiver(receiver) }; receiverRegistered = false }
-        scope.launch(Dispatchers.IO) { lock.withLock { closeStream(returnToStock = true) } }
+        scope.launch(Dispatchers.IO) { lock.withLock { closeStream() } }
         _state.value = SourceState.NoCamera
     }
 
@@ -165,6 +170,8 @@ class PoleMasterCamera(
     }
 
     private suspend fun loadFirmware(d: UsbDevice) {
+        // Never send the loader request to anything but the bare chip: see the class comment.
+        if (!P.isStock(d.vendorId, d.productId)) return
         _state.value = SourceState.LoadingFirmware
         val c = usb.openDevice(d)
         if (c == null) { _state.value = SourceState.Failed(REPLUG); return }
@@ -279,16 +286,12 @@ class PoleMasterCamera(
         }
     }
 
-    private fun closeStream(returnToStock: Boolean = false) {
+    private fun closeStream() {
         val c = connection ?: return
         val i = iface
         connection = null
         streamThread?.join(3000)
         streamThread = null
-        if (returnToStock) {
-            // The loader's "hold CPU in reset" write: OpenPole answers by handing USB back to the chip.
-            quietly { loaderWrite(c, P.CPUCS, byteArrayOf(1)) }
-        }
         quietly { if (i != null) c.releaseInterface(i) }
         c.close()
         iface = null; device = null; permissionAsked = null

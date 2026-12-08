@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Leaving the app hands the camera back to stock; a fold or rotation does not.
+        // Leaving the app closes the camera; a fold or rotation does not.
         if (!isChangingConfigurations) vm.onStop()
     }
 }

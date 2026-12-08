@@ -13,8 +13,8 @@ It works fully offline and needs no Google Play Services.
 - **Camera.** The PoleMaster is a Cypress FX2 USB camera. PoleFaster loads
   [OpenPole](https://github.com/rasmi/openpole), an open firmware, into the
   camera's RAM at every plug-in (it never writes the camera's EEPROM), then
-  streams 1280 × 960 frames over Android's USB host API. When the app closes,
-  the camera goes back to stock and works with QHY's software as before.
+  streams 1280 × 960 frames over Android's USB host API. OpenPole stays in
+  RAM until the camera is unplugged; after that it is stock again.
 - **Finding the pole.** Each frame's stars are detected and matched against a
   bundled catalog of about 10,000 Hipparcos stars around both poles
   (triangle matching, then a least-squares fit with lens distortion). The
