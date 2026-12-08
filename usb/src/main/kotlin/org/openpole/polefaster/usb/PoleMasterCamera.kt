@@ -60,12 +60,12 @@ class PoleMasterCamera(
     override val frames: SharedFlow<Frame> = _frames
 
     private val lock = Mutex()
-    private var running = false
+    @Volatile private var running = false
     private var receiverRegistered = false
-    private var connection: UsbDeviceConnection? = null
-    private var iface: UsbInterface? = null
-    private var device: UsbDevice? = null
-    private var streamThread: Thread? = null
+    /** The open camera. The stream thread watches this: setting it to null tells the thread to stop. */
+    @Volatile private var connection: UsbDeviceConnection? = null
+    @Volatile private var device: UsbDevice? = null
+    @Volatile private var streamThread: Thread? = null
     private var watchJob: Job? = null
     private var permissionAsked: String? = null
 
@@ -137,10 +137,10 @@ class PoleMasterCamera(
     }
 
     private fun rescan() {
-        if (!running) return
+        if (!running || lock.isLocked) return
         scope.launch(Dispatchers.IO) {
             lock.withLock {
-                if (connection != null) return@withLock
+                if (connection != null || !running) return@withLock
                 val devices = usb.deviceList.values
                 val ours = devices.firstOrNull { P.isOpenPole(it.vendorId, it.productId) }
                 val stock = devices.firstOrNull { P.isStock(it.vendorId, it.productId) }
@@ -227,16 +227,20 @@ class PoleMasterCamera(
             _state.value = SourceState.Failed(REPLUG)
             return
         }
-        connection = c; iface = i; device = d
+        connection = c; device = d
         val status = ByteArray(64)
         val highSpeed = c.controlTransfer(P.TYPE_VENDOR_IN, P.REQ_STATUS, 0, 0, status, 64, 1000) == 64 &&
             P.parseStatus(status).highSpeed
         val label = if (highSpeed) "PoleMaster" else "PoleMaster (slow USB)"
         _state.value = SourceState.Streaming(0.0, 0, 0, label)
-        streamThread = Thread({ streamLoop(c, ep, label) }, "polemaster-stream").also { it.start() }
+        streamThread = Thread({ streamLoop(c, i, ep, label) }, "polemaster-stream").also { it.start() }
     }
 
-    private fun streamLoop(c: UsbDeviceConnection, ep: UsbEndpoint, label: String) {
+    /**
+     * Reads frames until [connection] stops being [c], then closes [c] itself.
+     * Only this thread touches the connection's requests, so closing never races a read.
+     */
+    private fun streamLoop(c: UsbDeviceConnection, i: UsbInterface, ep: UsbEndpoint, label: String) {
         val readoutMs = 130L
         var lastFrame = SystemClock.elapsedRealtime()
         var fps = 0.0
@@ -264,14 +268,15 @@ class PoleMasterCamera(
             val scratch = ByteArray(READ_SIZE)
             var lastReport = 0L
             while (connection === c) {
-                val r = try { c.requestWait(2000) } catch (_: TimeoutException) { null } ?: continue
+                // A timeout just means a long exposure; null means the read failed (e.g. unplugged).
+                val r = try { c.requestWait(2000) ?: error("USB read failed") } catch (_: TimeoutException) { continue }
                 val buf = r.clientData as ByteBuffer
                 val n = buf.position()
                 buf.flip(); buf.get(scratch, 0, n); buf.clear()
                 asm.accept(scratch, n)
                 if (connection === c) r.queue(buf)
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastReport > 500) {
+                if (now - lastReport > 500 && connection === c) {
                     lastReport = now
                     _state.value = SourceState.Streaming(fps, asm.framesGood, asm.framesDropped, label)
                 }
@@ -282,19 +287,28 @@ class PoleMasterCamera(
                 _state.value = SourceState.Failed("Connection lost. Check the cable.")
             }
         } finally {
-            requests.forEach { r -> quietly { r.cancel(); r.close() } }
+            requests.forEach { r -> quietly { r.cancel() } }
+            // Collect the cancelled reads before closing them.
+            repeat(requests.size) { quietly { c.requestWait(50) } }
+            requests.forEach { r -> quietly { r.close() } }
+            quietly { c.releaseInterface(i) }
+            quietly { c.close() }
+            if (connection === c) connection = null
         }
     }
 
+    /** Stops the stream thread, which closes the connection, and waits a bounded time for it. */
     private fun closeStream() {
-        val c = connection ?: return
-        val i = iface
+        val t = streamThread
         connection = null
-        streamThread?.join(3000)
         streamThread = null
-        quietly { if (i != null) c.releaseInterface(i) }
-        c.close()
-        iface = null; device = null; permissionAsked = null
+        device = null; permissionAsked = null
+        // The thread notices within one read timeout. Never wait forever: a stuck
+        // thread must not hold the lock and block reconnecting.
+        if (t != null && t !== Thread.currentThread()) {
+            t.join(4000)
+            if (t.isAlive) Log.w(TAG, "stream thread did not stop in time")
+        }
         _state.value = SourceState.NoCamera
     }
 
