@@ -80,6 +80,9 @@ data class UiState(
     val savedSession: File? = null,
 )
 
+private const val AE_START_MS = 1000
+private const val AE_START_GAIN = 50
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlignViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
@@ -168,7 +171,17 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun attach(s: FrameSource) {
         collectJob?.cancel(); stateJob?.cancel()
-        stateJob = viewModelScope.launch { s.state.collect { st -> _ui.update { it.copy(source = st) } } }
+        stateJob = viewModelScope.launch {
+            s.state.collect { st ->
+                _ui.update { it.copy(source = st) }
+                // Each reconnect starts from a short exposure, so the first image comes quickly
+                // instead of after the long exposure a dark scene had ramped up to.
+                if (st !is SourceState.Streaming && _ui.value.settings.autoExposure && (ae.exposureMs != AE_START_MS || ae.gain != AE_START_GAIN)) {
+                    ae.exposureMs = AE_START_MS; ae.gain = AE_START_GAIN
+                    s.setExposure(AE_START_MS, AE_START_GAIN)
+                }
+            }
+        }
         collectJob = viewModelScope.launch(worker) {
             // Drop frames while busy so the live view never falls behind.
             s.frames.buffer(1, BufferOverflow.DROP_OLDEST).collect { process(it, s) }
