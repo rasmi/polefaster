@@ -9,10 +9,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +66,15 @@ class ViewTransform {
     fun reset() { zoom = 1f; pan = Offset.Zero; auto = true }
 }
 
+/** Where the auto framing holds the view while adjusting: its centre in image pixels, and its zoom. */
+private class HeldFrame {
+    var on = false
+    var cx = 0f; var cy = 0f; var zoom = 1f
+    /** Counts double-taps; each one frames afresh. */
+    val refits = mutableIntStateOf(0)
+    var seen = 0
+}
+
 /**
  * The sky as the camera sees it, with the pole, the RA axis, the target ring
  * and star names drawn on top. Pinch to zoom, double-tap to reset the view.
@@ -80,7 +91,7 @@ fun LiveView(
     /** Pixels at the top and bottom covered by the buttons and the card: framing centres on the rest. */
     insetTop: Float = 0f,
     insetBottom: Float = 0f,
-) {
+) = BoxWithConstraints(modifier.fillMaxSize()) {
     var holding by remember { mutableStateOf(detailsShown) }
     val scope = rememberCoroutineScope()
     val p = LocalPalette.current
@@ -95,15 +106,12 @@ fun LiveView(
     val tgtY = (g?.targetY ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleY ?: snap?.polePx?.get(1))?.toFloat()
     val ease = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     // Springs, not fixed-length tweens: they follow a target that moves every frame without restarting.
-    val frameSpring = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     val poleX by animateFloatAsState(tgtX ?: iw / 2, ease, label = "poleX")
     val poleY by animateFloatAsState(tgtY ?: ih / 2, ease, label = "poleY")
     val axisPx = manual?.axis ?: snap?.axisPx
     val ringError = g?.totalArcmin?.toFloat()
     val placeMemory = remember { mutableMapOf<String, Offset>() }
 
-    // Auto zoom while adjusting: the axis and the pole fill the middle of the view, so the
-    // gap stays easy to see as it shrinks.
     val adjusting = g != null && (manual?.stage == ManualStage.ADJUST || snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE)
     // Orientation: while adjusting with a location, the view turns so the zenith is up on the
     // screen (and mirrors if the camera image is flipped). Then "Down" points down the screen and
@@ -113,7 +121,9 @@ fun LiveView(
     val unwrapped = remember { floatArrayOf(0f) }
     if (upV != null) {
         val raw = (-PI / 2 - atan2(upV[1], upV[0])).toFloat()
-        unwrapped[0] += wrapPi(raw - unwrapped[0])
+        // Ignores rounding-sized changes: they would flick between two neighbouring floats forever.
+        val turn = wrapPi(raw - unwrapped[0])
+        if (abs(turn) > 1e-5f) unwrapped[0] += turn
     } else {
         unwrapped[0] = (round(unwrapped[0] / TWO_PI) * TWO_PI).toFloat()
     }
@@ -124,13 +134,38 @@ fun LiveView(
     /** Image axes to screen axes, and back. */
     fun m(v: Offset, a: Float = angle): Offset = rotate(v, a).let { if (mirror) Offset(-it.x, it.y) else it }
     fun mInv(v: Offset): Offset = rotate(if (mirror) Offset(-v.x, v.y) else v, -angle)
-    // Auto framing: a box (width, height in screen-oriented image pixels; centre in image pixels) to fit in the view.
-    val autoFrame: FloatArray? = if (!adjusting && tgtX != null && tgtY != null) {
-        // Before adjusting: keep the pole in view, at the normal zoom.
-        floatArrayOf(iw, ih, tgtX, tgtY)
-    } else if (adjusting && axisPx != null && tgtX != null && tgtY != null) {
-        // While adjusting: the axis, the pole and the corner of the two arrows fill the view,
-        // and never less than a patch of sky wide enough to hold some stars.
+    // Known while composing, so the very first frame is already framed.
+    val canvasSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+    // The image covers the whole view (cropping its sides on a phone); pinching out shows all of it.
+    fun baseScale(): Float = if (canvasSize.width == 0) 1f else max(canvasSize.width / iw, canvasSize.height / ih)
+    fun minZoom(): Float = if (canvasSize.width == 0) 1f else min(canvasSize.width / iw, canvasSize.height / ih) / baseScale()
+    fun visibleH(): Float = max(1f, canvasSize.height - insetTop - insetBottom)
+    fun viewCenter() = Offset(canvasSize.width / 2f, insetTop + visibleH() / 2f)
+    val scaleArcsec = (snap?.solution?.scaleArcsec ?: 30.0).toFloat()
+    val held = remember { HeldFrame() }
+    // A double-tap frames afresh.
+    val refit = held.refits.intValue
+    if (refit != held.seen) { held.seen = refit; held.on = false }
+    // Auto framing: where the view centres (image pixels) and how far it zooms.
+    val autoFrame: FloatArray? = if (canvasSize.width == 0 || canvasSize.height == 0 || tgtX == null || tgtY == null) {
+        null
+    } else if (!adjusting) {
+        held.on = false
+        // Before adjusting: the stars fill the screen, with the pole and the named stars next to it
+        // in the middle, zoomed in just enough (if at all) to keep the image's edge off the screen.
+        val pole = Offset(tgtX, tgtY)
+        val near = NEAR_POLE_DEG * 3600f / scaleArcsec
+        val pts = listOf(pole) + snap?.labels.orEmpty().map { Offset(it.x.toFloat(), it.y.toFloat()) }.filter { (it - pole).getDistance() < near }
+        val w = pts.maxOf { it.x } - pts.minOf { it.x }; val h = pts.maxOf { it.y } - pts.minOf { it.y }
+        val cx = (pts.maxOf { it.x } + pts.minOf { it.x }) / 2; val cy = (pts.maxOf { it.y } + pts.minOf { it.y }) / 2
+        val c = viewCenter(); val b = baseScale()
+        val px = cx.coerceIn(1f, iw - 1f); val py = cy.coerceIn(1f, ih - 1f)
+        val need = maxOf(c.x / px, (canvasSize.width - c.x) / (iw - px), c.y / py, (canvasSize.height - insetBottom - c.y) / (ih - py)) / b
+        val fit = min(0.8f * canvasSize.width / max(w, 1f), 0.8f * visibleH() / max(h, 1f)) / b
+        floatArrayOf(cx, cy, min(need, fit).coerceIn(1f, MAX_FILL_ZOOM))
+    } else if (axisPx != null) {
+        // While adjusting: the axis, the pole and the corner of the two arrows, and never less
+        // than a patch of sky wide enough to hold some stars.
         val ax = axisPx[0].toFloat(); val ay = axisPx[1].toFloat()
         val pts = mutableListOf(Offset(ax, ay), Offset(tgtX, tgtY))
         g?.upPx?.let { up ->
@@ -140,23 +175,46 @@ fun LiveView(
         }
         // Measured the way the screen will show it (turned to the final orientation).
         val o = pts.map { m(it, unwrapped[0]) }
-        val scaleArcsec = (snap?.solution?.scaleArcsec ?: 30.0).toFloat()
         val zone = max(2f * state.settings.thresholdArcmin.toFloat(), MIN_FRAME_ARCMIN) * 60f / scaleArcsec
         val w = max(o.maxOf { it.x } - o.minOf { it.x }, zone); val h = max(o.maxOf { it.y } - o.minOf { it.y }, zone)
         val c = Offset((o.maxOf { it.x } + o.minOf { it.x }) / 2, (o.maxOf { it.y } + o.minOf { it.y }) / 2)
         val ci = rotate(if (mirror) Offset(-c.x, c.y) else c, -unwrapped[0])
-        floatArrayOf(w, h, ci.x, ci.y)
+        // At best they fill the middle, with room at the sides for the arrows' labels, zoomed out
+        // past the image if that is what it takes to show them all.
+        val b = baseScale()
+        val best = min(0.5f * canvasSize.width / w, 0.7f * visibleH() / h).div(b).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
+        // But the view holds still while the mount moves, so the pole is seen closing on the axis.
+        // It moves only when a point nears the edge, or zooms in once the gap has shrunk by a third.
+        val edge = 12f * min(canvasSize.width, canvasSize.height) / 100f
+        val roomX = canvasSize.width / 2f - edge; val roomY = visibleH() / 2f - edge
+        if (!held.on) {
+            held.on = true; held.cx = ci.x; held.cy = ci.y; held.zoom = best
+        } else {
+            val s = b * held.zoom
+            val out = pts.any { val d = m(it - Offset(held.cx, held.cy), unwrapped[0]) * s; abs(d.x) > roomX || abs(d.y) > roomY }
+            if (out) {
+                held.cx = ci.x; held.cy = ci.y
+                if (w * s > 2 * roomX || h * s > 2 * roomY) held.zoom = best
+            } else if (best > held.zoom * ZOOM_IN_STEP) {
+                held.cx = ci.x; held.cy = ci.y; held.zoom = best
+            }
+        }
+        floatArrayOf(held.cx, held.cy, held.zoom)
     } else null
-    val autoW by animateFloatAsState(autoFrame?.get(0) ?: iw, frameSpring, label = "autoW")
-    val autoH by animateFloatAsState(autoFrame?.get(1) ?: ih, frameSpring, label = "autoH")
-    val autoCx by animateFloatAsState(autoFrame?.get(2) ?: iw / 2, frameSpring, label = "autoCx")
-    val autoCy by animateFloatAsState(autoFrame?.get(3) ?: ih / 2, frameSpring, label = "autoCy")
+    // Slower while adjusting, so a step in zoom glides rather than jumps.
+    val frameSpring = spring<Float>(stiffness = if (adjusting) Spring.StiffnessLow else Spring.StiffnessMediumLow)
+    val autoCx by animateFloatAsState(autoFrame?.get(0) ?: iw / 2, frameSpring, label = "autoCx")
+    val autoCy by animateFloatAsState(autoFrame?.get(1) ?: ih / 2, frameSpring, label = "autoCy")
+    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, frameSpring, label = "autoZoom")
     val autoOn = transform.auto && autoFrame != null
     // Eases from a hand-set view back to the automatic one (and lets go of it at once on a touch).
     val blend by animateFloatAsState(if (autoOn) 1f else 0f, if (autoOn) spring(stiffness = Spring.StiffnessMediumLow) else snap(), label = "blend")
     val autoFrameState = rememberUpdatedState(autoFrame != null)
-    /** Back to the automatic view: following the pole and axis, or the whole image before there is one. */
-    fun follow() { if (autoFrameState.value) transform.auto = true else transform.reset() }
+    /** Back to the automatic view, framed afresh: following the pole and axis, or the whole image before there is one. */
+    fun follow() {
+        held.refits.intValue++
+        if (autoFrameState.value) transform.auto = true else transform.reset()
+    }
     LaunchedEffect(transform.auto) {
         // A few seconds after the last pinch or drag.
         while (!transform.auto) {
@@ -168,35 +226,17 @@ fun LiveView(
     val tapState = rememberUpdatedState(onTap)
     val moveState = rememberUpdatedState(onChartMove)
     val chartState = rememberUpdatedState(chartMode)
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // The image covers the whole view (cropping its sides on a phone); pinching out shows all of it.
-    fun baseScale(): Float = if (canvasSize.width == 0) 1f else max(canvasSize.width / iw, canvasSize.height / ih)
-    fun minZoom(): Float = if (canvasSize.width == 0) 1f else min(canvasSize.width / iw, canvasSize.height / ih) / baseScale()
-    fun visibleH(): Float = max(1f, canvasSize.height - insetTop - insetBottom)
-    fun viewCenter() = Offset(canvasSize.width / 2f, insetTop + visibleH() / 2f)
-    fun autoZoom(): Float {
-        if (!adjusting) {
-            // Before adjusting the stars fill the screen, zoomed in just enough (if at all) that
-            // the pole can sit in the middle without uncovering the image's edge.
-            val c = viewCenter()
-            val px = autoCx.coerceIn(1f, iw - 1f); val py = autoCy.coerceIn(1f, ih - 1f)
-            val need = maxOf(c.x / px, (canvasSize.width - c.x) / (iw - px), c.y / py, (canvasSize.height - c.y) / (ih - py))
-            return (need / baseScale()).coerceIn(1f, MAX_FILL_ZOOM)
-        }
-        // While adjusting, the axis and pole fill the middle with room at the sides for the
-        // arrows' labels, zoomed out past the image if that is what it takes to show both.
-        return min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
-    }
-    fun zoomNow(): Float = if (autoFrame == null || blend == 0f) transform.zoom else transform.zoom + (autoZoom() - transform.zoom) * blend
+    fun zoomNow(): Float = if (autoFrame == null || blend == 0f) transform.zoom else transform.zoom + (autoZoom - transform.zoom) * blend
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
         val auto = -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
         val want = if (autoFrame == null || blend == 0f) transform.pan else transform.pan + (auto - transform.pan) * blend
         // Turned, the sky past the image's edge is black like the sky itself: no need to clamp. And
-        // while adjusting, the axis and pole stay in the middle even near the image's edge.
+        // while adjusting, the axis and pole stay in view even near the image's edge.
         if (oriented || (adjusting && blend > 0f)) return want
-        // Keep the image covering the screen: never pan past its edges (when it is big enough).
+        // Keep the image covering the screen down to the card (under it only the card's words
+        // show): never pan past its edges, when it is big enough.
         val c = viewCenter()
         fun clamp(v: Float, center: Float, imageSize: Float, viewSize: Float): Float {
             val half = imageSize * s / 2
@@ -205,7 +245,7 @@ fun LiveView(
             val hi = half - center            // left/top edge at 0
             return v.coerceIn(lo, hi)
         }
-        return Offset(clamp(want.x, c.x, iw, canvasSize.width.toFloat()), clamp(want.y, c.y, ih, canvasSize.height.toFloat()))
+        return Offset(clamp(want.x, c.x, iw, canvasSize.width.toFloat()), clamp(want.y, c.y, ih, canvasSize.height - insetBottom))
     }
     fun toScreen(x: Float, y: Float): Offset {
         val s = baseScale() * zoomNow(); val pan = panNow()
@@ -224,14 +264,19 @@ fun LiveView(
     val panState = rememberUpdatedState(::panNow)
     val toImageState = rememberUpdatedState(::toImage)
 
+    // The gestures outlive a composition: they read the size and insets through these.
+    val baseScaleState = rememberUpdatedState(::baseScale)
+    val minZoomState = rememberUpdatedState(::minZoom)
+    val viewCenterState = rememberUpdatedState(::viewCenter)
+
     Canvas(
-        modifier
+        Modifier
             .fillMaxSize()
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, panBy, zoomBy, rotation ->
                     if (chartState.value) {
-                        val s = baseScale() * transform.zoom
+                        val s = baseScaleState.value() * transform.zoom
                         moveState.value(panBy.x / s.toDouble(), panBy.y / s.toDouble(), Math.toRadians(rotation.toDouble()))
                     } else {
                         if (autoState.value) {
@@ -239,12 +284,13 @@ fun LiveView(
                             transform.zoom = zoomState.value(); transform.pan = panState.value(); transform.auto = false
                         }
                         transform.touchedMs = SystemClock.uptimeMillis()
-                        val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom(), transform.zoom), MAX_ZOOM)
+                        val minZoom = minZoomState.value()
+                        val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom, transform.zoom), MAX_ZOOM)
                         val k = newZoom / transform.zoom
-                        val c = viewCenter()
+                        val c = viewCenterState.value()
                         transform.pan = (transform.pan - (centroid - c)) * k + (centroid - c) + panBy
                         transform.zoom = newZoom
-                        if (newZoom <= minZoom()) transform.pan = Offset.Zero
+                        if (newZoom <= minZoom) transform.pan = Offset.Zero
                     }
                 }
             }
@@ -262,7 +308,6 @@ fun LiveView(
                 )
             },
     ) {
-        canvasSize = IntSize(size.width.toInt(), size.height.toInt())
         val s = baseScale() * zoomNow()
         val img = state.image
         if (img != null) {
@@ -283,12 +328,16 @@ fun LiveView(
         val unit = size.minDimension / 100f
         val ink = Ink(1.5.dp.toPx(), text)
 
+        // The band between the buttons and the card: markers and labels stay in it, not under them.
+        val bandTop = insetTop; val bandBottom = size.height - insetBottom
+        fun shown(o: Offset, r: Float) = o.y - r >= bandTop && o.y + r <= bandBottom
         // Detected stars, faintly, until the sky is recognised (then the names say more).
         if (snap?.solution == null) snap?.detection?.stars?.take(60)?.forEach { st ->
-            ink.ring(p.sky.copy(alpha = 0.5f), unit * 1.6f, toScreen(st.x.toFloat(), st.y.toFloat()), unit * 0.25f)
+            val o = toScreen(st.x.toFloat(), st.y.toFloat())
+            if (shown(o, unit * 1.6f)) ink.ring(p.sky.copy(alpha = 0.5f), unit * 1.6f, o, unit * 0.25f)
         }
         // Labels are placed last, once every marker and arrow is known, so none sit on another.
-        val placer = Placer(size.width, size.height, unit, placeMemory)
+        val placer = Placer(size.width, size.height, unit, placeMemory, top = bandTop, bottom = bandBottom)
         val labels = mutableListOf<Pair<Int, () -> Unit>>()
         val labelStyle = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE)
         val right = Offset(1f, 0f); val down = Offset(0f, 1f)
@@ -296,6 +345,7 @@ fun LiveView(
         // Star names: hidden while adjusting, when only the axis and pole matter.
         if (!adjusting) snap?.labels?.forEach { l ->
             val o = toScreen(l.x.toFloat(), l.y.toFloat())
+            if (!shown(o, unit * 3.4f)) return@forEach
             ink.ring(p.sky, unit * 3f, o, unit * 0.35f)
             placer.circle(o, unit * 3.4f)
             labels += 3 to {
@@ -326,6 +376,7 @@ fun LiveView(
         // While adjusting, the pole's circle is the "aligned" zone, so it grows with the zoom.
         val zonePx = state.settings.thresholdArcmin.toFloat() * 60f / (snap?.solution?.scaleArcsec ?: 30.0).toFloat() * s
         val crossR = if (adjusting) max(unit * 9f, zonePx) else unit * 4.5f
+        val axisR = if (adjusting) max(unit * 6f, zonePx * 0.4f) else unit * 2.4f
         // Layers, bottom to top: crosshair, axis, arrows (so an arrow's edge cuts across the others).
         if (tgtX != null) {
             ink.layer()
@@ -348,24 +399,23 @@ fun LiveView(
             }
         }
         if (axisO != null) {
-            val ar = if (adjusting) max(unit * 6f, zonePx * 0.4f) else unit * 2.4f
             ink.layer()
-            ink.dot(if (within) p.good else p.sky, if (adjusting) unit * 1.2f else ar * 0.5f, axisO)
-            ink.ring(if (within) p.good else p.sky, ar, axisO, if (adjusting) unit * 0.55f else unit * 0.35f)
-            placer.circle(axisO, ar + unit)
+            ink.dot(if (within) p.good else p.sky, if (adjusting) unit * 1.2f else axisR * 0.5f, axisO)
+            ink.ring(if (within) p.good else p.sky, axisR, axisO, if (adjusting) unit * 0.55f else unit * 0.35f)
+            placer.circle(axisO, axisR + unit)
             if (!within) labels += 2 to {
                 val label = text.measure("Axis", labelStyle, softWrap = false)
                 // Behind the axis (away from the pole) first.
                 val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
                 val dirs = listOf(right, -right, down, -down, Offset(diag, diag), Offset(-diag, diag), Offset(diag, -diag), Offset(-diag, -diag))
                     .sortedByDescending { it.x * away.x + it.y * away.y }
-                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, ar + unit, label.size) }))
+                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, axisR + unit, label.size) }))
             }
         }
         if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
             ink.layer()
             // The arrows need a location; until there is one the card says it is waiting.
-            if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)
+            if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, axisR, pole, text, tColor, unit)
         }
         // Most important first: the arrows' amounts, then the pole, the axis, star names.
         labels.sortedBy { it.first }.forEach { it.second() }
@@ -412,6 +462,10 @@ private const val MAX_ZOOM = 12f
 private const val FOLLOW_AGAIN_MS = 5000L
 private const val MAX_FILL_ZOOM = 2f
 private const val MAX_AUTO_ZOOM = 80f
+/** Named stars this close to the pole are kept in view with it before adjusting. */
+private const val NEAR_POLE_DEG = 1.5f
+/** While adjusting, the view zooms in once it could zoom this much closer. */
+private const val ZOOM_IN_STEP = 1.5f
 /** The closest auto zoom still shows this much sky, so there are stars around the pole. */
 private const val MIN_FRAME_ARCMIN = 30f
 
@@ -422,15 +476,16 @@ private const val MIN_FRAME_ARCMIN = 30f
  */
 private fun DrawScope.boltArrows(
     ink: Ink, placer: Placer, labels: MutableList<Pair<Int, () -> Unit>>,
-    g: Guidance, up: Offset?, axis: Offset, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
+    g: Guidance, up: Offset?, axis: Offset, axisR: Float, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
 ) {
     val alt = g.altArcmin ?: return; val az = g.azArcmin ?: return
     val u = up ?: return
     val d = pole - axis
     val corner = axis + u * (d.x * u.x + d.y * u.y)
     val style = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Bold, color = c, fontSize = 28.sp)
-    // Returns whether the leg was drawn. [gap] leaves room after the previous arrow's point.
-    fun leg(from: Offset, to: Offset, label: String, amount: Double, gap: Float = 0f): Boolean {
+    // Returns whether the leg was drawn. [gap] leaves room after the previous arrow's point, and
+    // a label before the leg's start keeps [clear] from it (past the axis's ring for the first).
+    fun leg(from: Offset, to: Offset, label: String, amount: Double, gap: Float = 0f, clear: Float = unit * 2f): Boolean {
         val len = (to - from).getDistance()
         if (amount < 0.25 || len < unit * 2f) return false
         val dir = (to - from) / len
@@ -455,11 +510,11 @@ private fun DrawScope.boltArrows(
             fun beside(dist: Float) = listOf(away, -away).flatMap { side ->
                 listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.8f).map { t -> placer.centre(from + (to - from) * t, side, unit * dist, layout.size) }
             }
-            val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, unit * 2f, layout.size) + beside(14f) + beside(22f)
+            val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, clear, layout.size) + beside(14f) + beside(22f)
             ink.text(layout, placer.place(label, layout.size, spots))
         }
         return true
     }
-    val first = leg(axis, corner, if (alt >= 0) "Up" else "Down", abs(alt))
+    val first = leg(axis, corner, if (alt >= 0) "Up" else "Down", abs(alt), clear = axisR + unit)
     leg(corner, pole, if (az >= 0) "Right" else "Left", abs(az), gap = if (first) unit * 1.5f else 0f)
 }

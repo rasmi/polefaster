@@ -1,6 +1,14 @@
 package org.openpole.polefaster.ui
 
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.safeDrawing
@@ -48,24 +56,24 @@ fun AlignScreen(
     val fresh = s.snapshot?.phase.let { it == null || it == Phase.SEARCHING }
     LaunchedEffect(fresh) { if (fresh) transform.reset() }
     val tap: (Double, Double) -> Unit = { x, y -> if (s.manual?.stage == ManualStage.TAP_STAR) onTap(x, y) }
-    // The sky fills the whole screen; the buttons and the card float over it. The view's
-    // insets are fixed, so a taller card never moves the sky.
+    // The sky fills the whole screen; the buttons and the card float over it. The view frames
+    // the band between them, and follows the card's top as the card grows or shrinks.
     val density = LocalDensity.current
-    val safeTop = WindowInsets.safeDrawing.getTop(density)
-    val safeBottom = WindowInsets.safeDrawing.getBottom(density)
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        LiveView(
-            s, transform, tap, onChartMove,
-            insetTop = safeTop + with(density) { 64.dp.toPx() },
-            insetBottom = safeBottom + with(density) { 120.dp.toPx() },
-        )
+    var screen by remember { mutableStateOf(Rect.Zero) }
+    var barBottom by remember { mutableFloatStateOf(Float.NaN) }
+    var cardTop by remember { mutableFloatStateOf(Float.NaN) }
+    val top = if (barBottom.isNaN()) WindowInsets.safeDrawing.getTop(density) + with(density) { 64.dp.toPx() } else barBottom - screen.top
+    val bottom = if (cardTop.isNaN()) WindowInsets.safeDrawing.getBottom(density) + with(density) { 120.dp.toPx() } else screen.bottom - cardTop
+    val insetBottom by animateFloatAsState(bottom, spring(stiffness = Spring.StiffnessLow), label = "insetBottom")
+    Box(Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { screen = it.boundsInWindow() }) {
+        LiveView(s, transform, tap, onChartMove, insetTop = top, insetBottom = insetBottom)
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(12.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            StepCard(s, steps, Modifier.widthIn(max = 560.dp).fillMaxWidth().edged())
+            StepCard(s, steps, Modifier.widthIn(max = 560.dp).fillMaxWidth().edged().onGloballyPositioned { cardTop = it.boundsInWindow().top })
         }
-        TopBar(s, bar, Modifier.safeDrawingPadding().edged())
+        TopBar(s, bar, Modifier.safeDrawingPadding().edged().onGloballyPositioned { barBottom = it.boundsInWindow().bottom })
     }
 }
 
