@@ -8,7 +8,7 @@ import org.openpole.polefaster.core.image.Frame
 import kotlin.math.max
 import kotlin.math.pow
 
-/** Turns 8-bit frames into display bitmaps: stretched so faint stars show, red on black at night. */
+/** Turns 8-bit frames into display bitmaps: stars on a black sky, red on black at night. */
 class FrameImage {
     private var buf = IntArray(0)
 
@@ -16,7 +16,8 @@ class FrameImage {
         val n = f.width * f.height
         if (buf.size != n) buf = IntArray(n)
         val sd = max(1.0, det.noise)
-        val lo = det.background - 2 * sd
+        // Black point above the noise: the sky background and its grain go black, stars stay.
+        val lo = det.background + 3 * sd
         val hi = det.background + max(40.0, 30 * sd)
         val lut = IntArray(256) { v ->
             val x = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0)

@@ -9,8 +9,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import org.openpole.polefaster.R
 import androidx.compose.ui.unit.sp
+
+/** Inter (SIL OFL, bundled and cut down to Latin): the one typeface for the whole app. */
+val SkyFont = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        Font(R.font.inter, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    }
+)
 
 /** Colors for the overlays and status, in night (deep red) or plain dark form. */
 @Immutable
@@ -22,35 +33,33 @@ data class Palette(
     val good: Color,
     val warn: Color,
     val card: Color,
-    val pole: Color,
-    val axis: Color,
-    val chart: Color,
+    /** The one colour for everything drawn over the sky: markers, arrows, labels, the card. */
+    val sky: Color,
 )
 
 val NightPalette = Palette(
-    ink = Color(0xFFE5392B),
-    dim = Color(0xFFA0281E),
+    // Night: one red-orange for text and markers, a darker shade for secondary text off the sky.
+    ink = Color(0xFFFF6B57),
+    dim = Color(0xFFC8503F),
     faint = Color(0xFF5A1610),
-    accent = Color(0xFFFF4A36),
+    accent = Color(0xFFFF6B57),
     good = Color(0xFF3E9E52),
     warn = Color(0xFFFF7A30),
     card = Color(0xF20E0302),
-    pole = Color(0xFFFF6B57),
-    axis = Color(0xFFE5392B),
-    chart = Color(0xFFB8342A),
+    // Lighter and warmer than the pure-red stars, so the UI never reads as a star.
+    sky = Color(0xFFFF6B57),
 )
 
 val DarkPalette = Palette(
     ink = Color(0xFFEDEDED),
     dim = Color(0xFFAAAAAA),
     faint = Color(0xFF555555),
-    accent = Color(0xFFFFB74D),
+    accent = Color(0xFFFFC266),
     good = Color(0xFF66D17A),
     warn = Color(0xFFFF8A50),
     card = Color(0xF0141414),
-    pole = Color(0xFF7FD1FF),
-    axis = Color(0xFFFFB74D),
-    chart = Color(0xFF9FB8FF),
+    // Amber against white stars.
+    sky = Color(0xFFFFC266),
 )
 
 val LocalPalette = staticCompositionLocalOf { NightPalette }
@@ -69,14 +78,20 @@ fun PoleFasterTheme(night: Boolean, content: @Composable () -> Unit) {
         error = p.warn,
     )
     val base = Typography()
+    fun TextStyle.f() = copy(fontFamily = SkyFont)
     val type = Typography(
-        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.SemiBold),
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 24.sp),
-        titleMedium = base.titleMedium.copy(fontSize = 19.sp),
-        bodyLarge = base.bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
-        bodyMedium = base.bodyMedium.copy(fontSize = 16.sp, lineHeight = 22.sp),
-        labelLarge = base.labelLarge.copy(fontSize = 16.sp),
+        displayLarge = base.displayLarge.f(), displayMedium = base.displayMedium.f(),
+        displaySmall = base.displaySmall.f().copy(fontWeight = FontWeight.SemiBold),
+        headlineLarge = base.headlineLarge.f(), headlineMedium = base.headlineMedium.f(),
+        headlineSmall = base.headlineSmall.f().copy(fontWeight = FontWeight.SemiBold),
+        titleLarge = base.titleLarge.f().copy(fontWeight = FontWeight.SemiBold, fontSize = 24.sp),
+        titleMedium = base.titleMedium.f().copy(fontSize = 19.sp),
+        titleSmall = base.titleSmall.f(),
+        bodyLarge = base.bodyLarge.f().copy(fontSize = 18.sp, lineHeight = 26.sp),
+        bodyMedium = base.bodyMedium.f().copy(fontSize = 16.sp, lineHeight = 22.sp),
+        bodySmall = base.bodySmall.f(),
+        labelLarge = base.labelLarge.f().copy(fontSize = 16.sp),
+        labelMedium = base.labelMedium.f(), labelSmall = base.labelSmall.f(),
     )
     CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, typography = type, content = content)

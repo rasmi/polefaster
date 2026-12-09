@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC // the volume keys set the tone's volume
         intent?.let { if (it.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) vm.onUsbIntent(it) }
         // Location turns the error into altitude and azimuth: ask for it up front.
         if (savedInstanceState == null) askLocation()

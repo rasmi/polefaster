@@ -1,5 +1,10 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,29 +44,24 @@ fun AlignScreen(
 ) {
     val transform = remember { ViewTransform() }
     val tap: (Double, Double) -> Unit = { x, y -> if (s.manual?.stage == ManualStage.TAP_STAR) onTap(x, y) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val wide = maxWidth >= 600.dp && maxWidth > maxHeight * 1.05f
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    LiveView(s, transform, tap, onChartMove)
-                    TopBar(s, onInfo, onSettings, Modifier.safeDrawingPadding())
-                }
-                Column(
-                    Modifier.width(380.dp).fillMaxHeight().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) { StepCard(s, steps, Modifier.fillMaxWidth()) }
-            }
-        } else {
-            // The sky fills the space above the card, below the top bar.
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(top = 64.dp)) { LiveView(s, transform, tap, onChartMove) }
-                Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.BottomCenter) {
-                    StepCard(s, steps, Modifier.widthIn(max = 560.dp).fillMaxWidth())
-                }
-            }
-            TopBar(s, onInfo, onSettings, Modifier.safeDrawingPadding())
+    // The sky fills the whole screen; the buttons and the card float over it. The view's
+    // insets are fixed, so a taller card never moves the sky.
+    val density = LocalDensity.current
+    val safeTop = WindowInsets.safeDrawing.getTop(density)
+    val safeBottom = WindowInsets.safeDrawing.getBottom(density)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        LiveView(
+            s, transform, tap, onChartMove,
+            insetTop = safeTop + with(density) { 64.dp.toPx() },
+            insetBottom = safeBottom + with(density) { 120.dp.toPx() },
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(12.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            StepCard(s, steps, Modifier.widthIn(max = 560.dp).fillMaxWidth().edged())
         }
+        TopBar(s, onInfo, onSettings, Modifier.safeDrawingPadding().edged())
     }
 }
 
@@ -69,10 +69,10 @@ fun AlignScreen(
 private fun TopBar(s: UiState, onInfo: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val p = LocalPalette.current
     Row(modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        StatusChip(s)
+        // No status chip: the card already says when the camera isn't streaming.
         Box(Modifier.weight(1f))
-        RoundButton("How it works", onInfo) { InfoGlyph(p.dim) }
+        RoundButton("How it works", onInfo) { InfoGlyph(p.sky) }
         Box(Modifier.width(10.dp))
-        RoundButton("Settings", onSettings) { TuneGlyph(p.dim) }
+        RoundButton("Settings", onSettings) { TuneGlyph(p.sky) }
     }
 }

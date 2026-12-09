@@ -23,35 +23,19 @@ import org.openpole.polefaster.UiState
 import org.openpole.polefaster.usb.SourceState
 import java.util.Locale
 
-/** The small chip with connection, frame rate and dropped frames. */
-@Composable
-fun StatusChip(s: UiState, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    val (dot, label) = when (val src = s.source) {
-        is SourceState.Streaming -> {
-            val parts = mutableListOf(src.label)
-            if (src.fps > 0) parts.add(String.format(Locale.US, "%.1f fps", src.fps))
-            parts.add(if (s.exposureMs >= 1000) String.format(Locale.US, "%.1f s", s.exposureMs / 1000.0) else "${s.exposureMs} ms")
-            if (src.dropped > 0) parts.add("${src.dropped} dropped")
-            (if (src.dropped > 0) p.warn else p.good) to parts.joinToString(" · ")
-        }
-        SourceState.NoCamera -> p.faint to "No camera"
-        SourceState.NeedsPermission -> p.warn to "Waiting for USB access"
-        SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> p.accent to "Connecting"
-        is SourceState.Failed -> p.warn to "Not connected"
-    }
-    Row(
-        modifier.clip(RoundedCornerShape(50)).background(p.card).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = p.dim)
+/** Camera details, one per line, shown while the image is pressed and held. */
+fun cameraDetails(s: UiState): List<String> {
+    val src = s.source as? SourceState.Streaming ?: return emptyList()
+    return buildList {
+        add("Exposure " + if (s.exposureMs >= 1000) String.format(Locale.US, "%.1f s", s.exposureMs / 1000.0) else "${s.exposureMs} ms")
+        add("Gain ${s.gain}")
+        if (src.fps > 0) add(String.format(Locale.US, "%.1f fps", src.fps))
+        if (src.dropped > 0) add("${src.dropped} frames dropped")
     }
 }
 
 @Composable
 fun RoundButton(description: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    IconButton(onClick, Modifier.clip(CircleShape).background(p.card).semantics { contentDescription = description }) { content() }
+    IconButton(onClick, Modifier.semantics { contentDescription = description }) { content() }
 }

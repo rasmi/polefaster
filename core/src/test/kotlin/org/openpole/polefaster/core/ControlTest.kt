@@ -84,4 +84,29 @@ class ControlTest {
         val c = Circle.through(doubleArrayOf(110.0, 20.0), doubleArrayOf(10.0, 120.0), doubleArrayOf(-90.0, 20.0))!!
         assertTrue(hypot(c[0] - 10.0, c[1] - 20.0) < 1e-9)
     }
+
+    /**
+     * "Up" must raise the polar axis and "Right" must turn the mount to the right as seen
+     * standing behind it facing the pole (east in the north, west in the south), checked
+     * against plain geometry rather than the guidance code's own conventions.
+     */
+    @Test
+    fun boltDirectionsMatchTheMount() {
+        for (lat in listOf(52.0, -34.0)) {
+            val lon = 151.0
+            val zen = Astro.zenithTerrestrial(lat * Astro.D2R, lon * Astro.D2R)
+            val pole = if (lat >= 0) org.openpole.polefaster.core.sky.Vec3.Z else -org.openpole.polefaster.core.sky.Vec3.Z
+            // East at this place; the observer's right when facing the pole is east in the north, west in the south.
+            val east = (org.openpole.polefaster.core.sky.Vec3.Z cross zen).normalized()
+            val rightHand = if (lat >= 0) east else -east
+            val sim = SkySimulator(org.openpole.polefaster.core.sky.Catalog.bundled(), SimConfig(latDeg = lat, lonDeg = lon))
+            val a0 = sim.axis()
+            sim.adjust(10.0, 0.0)
+            val a1 = sim.axis()
+            assertTrue((a1 dot zen) > (a0 dot zen), "Up raises the axis at lat $lat")
+            sim.adjust(0.0, 10.0)
+            val a2 = sim.axis()
+            assertTrue((a2 dot rightHand) > (a1 dot rightHand), "Right turns the mount to the right at lat $lat")
+        }
+    }
 }

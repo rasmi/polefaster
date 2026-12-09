@@ -1,5 +1,6 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,7 +59,7 @@ class StepActions(
 @Composable
 fun StepCard(state: UiState, a: StepActions, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Surface(modifier, color = p.card, shape = RoundedCornerShape(24.dp), tonalElevation = 0.dp) {
+    Surface(modifier, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = p.sky, tonalElevation = 0.dp) {
         Column(Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
             val key = cardKey(state)
             AnimatedContent(key, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "step") { _ ->
@@ -76,10 +77,10 @@ private fun cardKey(s: UiState): String = when {
 }
 
 @Composable
-private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleLarge, color = LocalPalette.current.ink)
+private fun Title(text: String, color: androidx.compose.ui.graphics.Color = LocalPalette.current.sky) = Text(text, style = MaterialTheme.typography.titleLarge, color = color)
 
 @Composable
-private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge, color = LocalPalette.current.dim, modifier = Modifier.padding(top = 6.dp))
+private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp, lineHeight = 28.sp), color = LocalPalette.current.sky, modifier = Modifier.padding(top = 6.dp))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,11 +89,11 @@ private fun Actions(content: @Composable () -> Unit) =
 
 @Composable
 private fun Primary(text: String, onClick: () -> Unit) =
-    Button(onClick, colors = ButtonDefaults.buttonColors(containerColor = LocalPalette.current.accent, contentColor = androidx.compose.ui.graphics.Color.Black)) { Text(text) }
+    Button(onClick, colors = ButtonDefaults.buttonColors(containerColor = LocalPalette.current.sky, contentColor = androidx.compose.ui.graphics.Color.Black)) { Text(text) }
 
 @Composable
 private fun Secondary(text: String, onClick: () -> Unit) =
-    OutlinedButton(onClick, colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalPalette.current.ink)) { Text(text) }
+    OutlinedButton(onClick, colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalPalette.current.sky), border = BorderStroke(1.dp, LocalPalette.current.sky)) { Text(text) }
 
 @Composable
 private fun CardBody(s: UiState, a: StepActions) {
@@ -106,7 +107,7 @@ private fun CardBody(s: UiState, a: StepActions) {
             SourceState.NeedsPermission -> Title("Allow USB access")
             SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> {
                 Title("Connecting…")
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.accent, trackColor = LocalPalette.current.faint)
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.sky, trackColor = LocalPalette.current.faint)
             }
             is SourceState.Failed -> {
                 if (s.kind == SourceKind.REPLAY) {
@@ -148,8 +149,8 @@ private fun CardBody(s: UiState, a: StepActions) {
             val g = snap.guidance
             if (g == null) Title("Adjust the bolts") else Readout(g, snap.guidanceSteady, snap.holdProgress, s.settings.thresholdArcmin)
             if (snap.usingSavedAxis || g?.altArcmin == null) Actions {
-                if (snap.usingSavedAxis) TextButton(a.remeasureAxis) { Text("Re-measure axis", color = LocalPalette.current.dim) }
-                if (g?.altArcmin == null) TextButton(a.openSettings) { Text("Add location", color = LocalPalette.current.dim) }
+                if (snap.usingSavedAxis) TextButton(a.remeasureAxis) { Text("Re-measure axis", color = LocalPalette.current.sky) }
+                if (g?.altArcmin == null) TextButton(a.openSettings) { Text("Add location", color = LocalPalette.current.sky) }
             }
         }
         Phase.DONE -> {
@@ -157,9 +158,10 @@ private fun CardBody(s: UiState, a: StepActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CheckGlyph(LocalPalette.current.good, 40.dp)
                 Spacer(Modifier.width(12.dp))
-                Title("Aligned")
+                // Green means aligned, everywhere.
+                Title("Aligned", LocalPalette.current.good)
             }
-            if (r != null) Body("${formatArcmin(r.errorArcmin)} in ${formatDuration(r.elapsedMs)}")
+            if (r != null) Body("${formatArcmin(r.errorArcmin)} from the pole")
             Actions {
                 Primary("Keep adjusting", a.keepAdjusting)
                 Secondary("Start over", a.restart)
@@ -175,55 +177,30 @@ private const val GOOD_ROTATION_DEG = 60.0
 @Composable
 private fun RotationMeter(rot: Double, enough: Boolean) {
     val p = LocalPalette.current
-    val color = if (enough) p.good else p.accent
+    val color = if (enough) p.good else p.sky
     Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         LinearProgressIndicator(
             { (rot / GOOD_ROTATION_DEG).toFloat().coerceIn(0f, 1f) },
             Modifier.weight(1f), color = color, trackColor = p.faint,
         )
         Spacer(Modifier.width(12.dp))
-        Text("${rot.roundToInt()}°", style = MaterialTheme.typography.titleMedium.merge(Mono), color = if (enough) p.good else p.ink, modifier = Modifier.width(44.dp))
+        Text("${rot.roundToInt()}°", style = MaterialTheme.typography.titleMedium.merge(Mono), color = if (enough) p.good else p.sky, modifier = Modifier.width(56.dp))
     }
 }
 
+/** The total error, large; the arrows on the image say which bolt to turn. */
 @Composable
 private fun Readout(g: Guidance, steady: Boolean, hold: Double, threshold: Double) {
     val p = LocalPalette.current
     val within = g.totalArcmin < threshold
-    val color = if (within) p.good else p.ink
-    val alt = g.altArcmin; val az = g.azArcmin
-    if (alt != null && az != null) {
-        BoltRow("Altitude", if (alt >= 0) "up" else "down", if (alt >= 0) 0f else 180f, abs(alt), color, steady)
-        Spacer(Modifier.height(6.dp))
-        BoltRow("Azimuth", if (az >= 0) "right" else "left", if (az >= 0) 90f else 270f, abs(az), color, steady)
-        Text(
-            "Total ${formatArcmin(g.totalArcmin)}",
-            style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 8.dp),
-        )
-    } else {
-        Text("Error ${formatArcmin(g.totalArcmin)}", style = MaterialTheme.typography.displaySmall.merge(Mono), color = color)
+    val color = if (within) p.good else p.sky
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(formatArcmin(g.totalArcmin), style = MaterialTheme.typography.displaySmall.merge(Mono), color = color)
+        Spacer(Modifier.width(10.dp))
+        Text(if (within) "Hold steady" else "to go", style = MaterialTheme.typography.titleLarge, color = color, modifier = Modifier.padding(bottom = 6.dp))
     }
     if (within && hold > 0) {
-        Text("Hold steady", color = p.good, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-        LinearProgressIndicator({ hold.toFloat() }, Modifier.fillMaxWidth().padding(top = 6.dp), color = p.good, trackColor = p.faint)
-    }
-}
-
-@Composable
-private fun BoltRow(name: String, dir: String, angle: Float, amount: Double, color: androidx.compose.ui.graphics.Color, steady: Boolean) {
-    val p = LocalPalette.current
-    val small = amount < 0.25
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ArrowGlyph(if (small) p.faint else if (steady) color else p.dim, angle, 44.dp)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(name, style = MaterialTheme.typography.bodyMedium, color = p.dim)
-            Text(
-                if (small) "on target" else "$dir ${formatArcmin(amount)}",
-                style = MaterialTheme.typography.headlineSmall.merge(Mono).copy(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
-                color = if (steady) color else p.dim,
-            )
-        }
+        LinearProgressIndicator({ hold.toFloat() }, Modifier.fillMaxWidth().padding(top = 8.dp), color = p.good, trackColor = p.faint)
     }
 }
 
@@ -267,7 +244,7 @@ private fun SimControls(s: UiState, a: StepActions) {
     val err = s.manual?.guidance?.totalArcmin ?: s.snapshot?.guidance?.totalArcmin ?: 30.0
     val step = (err * 0.4).coerceIn(0.5, 20.0)
     Column(Modifier.padding(top = 14.dp)) {
-        Text("Simulated mount", style = MaterialTheme.typography.bodyMedium, color = p.dim)
+        Text("Simulated mount", style = MaterialTheme.typography.bodyMedium, color = p.sky)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton({ a.simRotate(30.0) }) { Text("Rotate RA 30°") }
             TextButton({ a.simBolts(step, 0.0) }) { Text("Alt ▲") }
@@ -287,7 +264,3 @@ fun formatArcmin(a: Double): String {
     }
 }
 
-fun formatDuration(ms: Long): String {
-    val s = (ms / 1000).toInt()
-    return "%d:%02d".format(s / 60, s % 60)
-}

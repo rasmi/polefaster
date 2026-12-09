@@ -343,8 +343,11 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Settings ----
 
     fun updateSettings(block: (AppSettings) -> AppSettings) {
-        val s = block(_ui.value.settings)
+        val old = _ui.value.settings
+        val s = block(old)
         store.save(s)
+        // Turning the tone on plays one beep, so it is clear it works and how loud it is.
+        if (s.sound && !old.sound) viewModelScope.launch(Dispatchers.Default) { feedback.beep(10.0, s.thresholdArcmin) }
         _ui.update { it.copy(settings = s, place = s.place(gps)) }
         val cfg = engineConfig(_ui.value)
         viewModelScope.launch(worker) { engine?.updateConfig(cfg) }
