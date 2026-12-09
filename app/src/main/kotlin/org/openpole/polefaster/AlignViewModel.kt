@@ -401,7 +401,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showTesting(show: Boolean) = _ui.update { it.copy(showTesting = show) }
 
-    // ---- Haptics and sound ----
+    // ---- Haptics ----
 
     /**
      * After each frame while adjusting: did the gap shrink or grow since the last cue? Changes

@@ -26,9 +26,9 @@ It works fully offline and needs no Google Play Services.
   axis. It is saved for later nights.
 - **Guiding.** The error between the axis and the pole is split into
   altitude and azimuth using your location (from GPS via Android's own
-  location service, or typed in), updated with every frame. A rising
-  blip and a tick say a turn helped, a falling blip and a heavier click
-  say it made things worse, and a chime says you're there.
+  location service, or typed in), updated with every frame. A light tick
+  says a turn helped, a heavier click says it made things worse, and a
+  buzz says you're there.
 
 If the sky can't be recognised (haze, bright moon), a manual mode uses three
 taps on one star for the axis and a catalog star chart that you line up by hand.

@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Finds a spot for each label on the sky: between [top] and [bottom] (clear of the buttons and
@@ -30,19 +29,23 @@ class Placer(
     fun centre(anchor: Offset, d: Offset, dist: Float, box: IntSize): Offset =
         anchor + d * (dist + abs(d.x) * box.width / 2 + abs(d.y) * box.height / 2)
 
-    /** The top-left of the chosen spot among [centres] for the label [key]; it is then taken. */
-    fun place(key: String, box: IntSize, centres: List<Offset>): Offset {
+    /**
+     * The top-left of the chosen spot among [centres] for the label [key] of the marker at
+     * [anchor]; it is then taken. Once placed, a label keeps the same place beside its marker
+     * (remembered relative to [anchor], in [memory]) for as long as that place stays clear,
+     * however the view zooms or the marker moves, so it doesn't flick between two spots.
+     */
+    fun place(key: String, box: IntSize, centres: List<Offset>, anchor: Offset): Offset {
         // Each spot is judged where the label would really go: pushed back inside the band if it
         // pokes out, and costing more the further it had to move.
         val spots = centres.map { inside(rectAt(it, box)) }
-        val costs = centres.indices.map { i -> (spots[i].topLeft - rectAt(centres[i], box).topLeft).getDistance() * 10f + cost(spots[i]) }
-        // The spot nearest last frame's, if it is still clear and has only moved with the sky.
-        val kept = memory[key]?.let { last ->
-            centres.indices.filter { costs[it] < 20f * pad }.minByOrNull { (centres[it] - last).getDistance() }
-                ?.takeIf { (centres[it] - last).getDistance() < 4f * pad }
-        }
-        val i = kept ?: centres.indices.firstOrNull { costs[it] == 0f } ?: centres.indices.minBy { costs[it] }
-        memory[key] = centres[i]
+        val pushed = centres.indices.map { (spots[it].topLeft - rectAt(centres[it], box).topLeft).getDistance() }
+        val hits = spots.map { cost(it) }
+        val clear = centres.indices.filter { hits[it] == 0f && pushed[it] <= 4f * pad }
+        val i = memory[key]?.let { last -> clear.minByOrNull { (centres[it] - anchor - last).getDistance() } }
+            ?: clear.firstOrNull { pushed[it] == 0f } ?: clear.firstOrNull()
+            ?: centres.indices.minBy { hits[it] + pushed[it] * 10f }
+        memory[key] = centres[i] - anchor
         val r = spots[i]
         rects += r.inflate(pad / 2)
         return r.topLeft
@@ -67,9 +70,18 @@ class Placer(
         return c
     }
 
+    /** Whether the segment from [a] to [b] touches [r] (clipped against each edge in turn). */
     private fun hits(a: Offset, b: Offset, r: Rect): Boolean {
-        val n = min(64, max(2, ((b - a).getDistance() / max(1f, pad)).toInt()))
-        for (i in 0..n) if (r.contains(a + (b - a) * (i / n.toFloat()))) return true
-        return false
+        var t0 = 0f; var t1 = 1f
+        val dx = b.x - a.x; val dy = b.y - a.y
+        for ((p, q) in listOf(-dx to a.x - r.left, dx to r.right - a.x, -dy to a.y - r.top, dy to r.bottom - a.y)) {
+            if (p == 0f) {
+                if (q < 0f) return false
+            } else {
+                val t = q / p
+                if (p < 0f) { if (t > t1) return false; if (t > t0) t0 = t } else { if (t < t0) return false; if (t < t1) t1 = t }
+            }
+        }
+        return true
     }
 }

@@ -362,7 +362,7 @@ fun LiveView(
             labels += 3 to {
                 val layout = text.measure(l.name, labelStyle, softWrap = false)
                 val d = unit * 4f
-                ink.text(layout, placer.place("star ${l.name}", layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }))
+                ink.text(layout, placer.place("star ${l.name}", layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }, o))
             }
         }
         // Manual chart.
@@ -406,7 +406,7 @@ fun LiveView(
                     Offset(side, 0f) to arm, Offset(side * diag, diag) to ring, down to arm, Offset(side * diag, -diag) to ring,
                     -down to arm, Offset(-side * diag, diag) to ring, Offset(-side, 0f) to arm, Offset(-side * diag, -diag) to ring,
                 )
-                ink.text(label, placer.place("pole", label.size, spots.map { (d, dist) -> placer.centre(pole, d, dist, label.size) }))
+                ink.text(label, placer.place("pole", label.size, spots.map { (d, dist) -> placer.centre(pole, d, dist, label.size) }, pole))
             }
         }
         if (axisO != null) {
@@ -420,7 +420,7 @@ fun LiveView(
                 val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
                 val dirs = listOf(right, -right, down, -down, Offset(diag, diag), Offset(-diag, diag), Offset(diag, -diag), Offset(-diag, -diag))
                     .sortedByDescending { it.x * away.x + it.y * away.y }
-                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, axisR + unit, label.size) }))
+                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, axisR + unit, label.size) }, axisO))
             }
         }
         if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
@@ -524,7 +524,7 @@ private fun DrawScope.boltArrows(
                 listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.8f).map { t -> placer.centre(from + (to - from) * t, side, unit * dist, layout.size) }
             }
             val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, clear, layout.size) + beside(14f) + beside(22f)
-            ink.text(layout, placer.place(label, layout.size, spots))
+            ink.text(layout, placer.place(label, layout.size, spots, (from + to) / 2f))
         }
         return true
     }
