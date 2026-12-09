@@ -24,7 +24,19 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
+      # The firmware only changes when the openpole submodule (or its build settings) does, so a
+      # hex built by an earlier run of this workflow is reused; otherwise it is built from source.
+      - name: Find the OpenPole commit
+        id: openpole
+        run: echo "sha=$(git -C openpole rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Restore the firmware built for that commit
+        id: firmware
+        uses: actions/cache@v6
+        with:
+          path: firmware-cache/openpole.hex
+          key: openpole-hex-${{ runner.os }}-${{ steps.openpole.outputs.sha }}-${{ hashFiles('usb/build.gradle.kts') }}
       - name: Install SDCC 4.2.0 (builds the OpenPole firmware)
+        if: steps.firmware.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y sdcc
@@ -32,7 +44,12 @@ jobs:
       - name: Test the alignment core
         run: ./gradlew :core:test
       - name: Build the APKs and render the screens
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+        env:
+          FIRMWARE: ${{ steps.firmware.outputs.cache-hit == 'true' && format('-Ppolefaster.firmwareHex={0}/firmware-cache/openpole.hex', github.workspace) || '' }}
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest $FIRMWARE
+      - name: Keep the new firmware for later runs
+        if: steps.firmware.outputs.cache-hit != 'true'
+        run: mkdir -p firmware-cache && cp usb/build/generated/firmware/openpole.hex firmware-cache/
       - name: Publish the debug APK as the "Latest build" release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -57,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: openpole-firmware
-          path: usb/build/openpole/openpole.hex
+          path: usb/build/generated/firmware/openpole.hex
       - uses: actions/upload-artifact@v7
         with:
           name: screenshots
