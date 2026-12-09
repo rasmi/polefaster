@@ -2,6 +2,7 @@ package org.openpole.polefaster.ui
 
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -317,12 +318,12 @@ private fun DrawScope.triangle(c: androidx.compose.ui.graphics.Color, degrees: F
     }
 }
 
-/** A circular arrow: most of a ring, with a head at its end. */
-private fun DrawScope.rotateGlyph(c: androidx.compose.ui.graphics.Color) {
+/** A circular arrow turning anticlockwise: the way the simulated sky turns on screen. */
+private fun DrawScope.rotateGlyph(c: androidx.compose.ui.graphics.Color) = scale(-1f, 1f, pivot = center) {
     val w = size.width * 0.13f
     val r = size.width / 2 - w
     drawArc(c, startAngle = -60f, sweepAngle = 290f, useCenter = false, topLeft = Offset(w, w), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
-    // The head sits at the arc's end, pointing on clockwise.
+    // Drawn clockwise, then mirrored: the head sits at the arc's end, pointing on.
     val a = Math.toRadians(-60.0 + 290.0)
     val tip = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat())
     val along = Offset(-sin(a).toFloat(), cos(a).toFloat()) // clockwise tangent

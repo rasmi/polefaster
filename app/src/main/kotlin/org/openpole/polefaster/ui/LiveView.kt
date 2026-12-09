@@ -71,6 +71,11 @@ private class HeldFrame {
     var on = false
     var adjusting = false
     var zoom = 1f
+    /** Where the axis was (from the pole, image pixels) when it last moved, and how many times it has. */
+    var axisAt = Offset.Zero
+    var moves = 0
+    /** The axis has stayed put long enough to zoom in. */
+    val settled = mutableStateOf(false)
     /** Counts double-taps; each one frames afresh. */
     val refits = mutableIntStateOf(0)
     var seen = 0
@@ -191,15 +196,27 @@ fun LiveView(
         val target = min(want, fits).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
         // The zoom holds while the gap changes, so the axis is seen moving. It zooms out as soon
         // as something would leave the view, and in by a step once the gap has shrunk by a third.
+        // A move counts once the axis has shifted a little on screen, not with each frame's noise.
+        val axisNow = if (axisPx != null) Offset(axisPx[0].toFloat(), axisPx[1].toFloat()) - pole else Offset.Zero
+        if ((axisNow - held.axisAt).getDistance() * b * held.zoom > 2f * unit) { held.axisAt = axisNow; held.moves++ }
         if (!held.on || held.adjusting != adjusting) {
             held.on = true; held.adjusting = adjusting; held.zoom = target
-        } else if (held.zoom > fits * 1.001f || target > held.zoom * ZOOM_IN_STEP || (!adjusting && target > held.zoom)) {
+        } else if (held.zoom > fits * 1.001f || (!adjusting && target > held.zoom)) {
+            held.zoom = target
+        } else if (target > held.zoom * ZOOM_IN_STEP && (!adjusting || held.settled.value)) {
+            // Zooming in waits until the axis has stopped moving, so the move itself is seen.
             held.zoom = target
         }
         floatArrayOf(tgtX, tgtY, held.zoom)
     }
-    // Slow enough that a step in zoom glides rather than jumps.
-    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, spring(stiffness = Spring.StiffnessLow), label = "autoZoom")
+    // The axis has settled once it hasn't moved for a while (longer than a frame takes to come).
+    LaunchedEffect(held.moves, adjusting) {
+        held.settled.value = false
+        delay(max(SETTLE_MS, 2L * state.exposureMs))
+        held.settled.value = true
+    }
+    // Slow, so a step in zoom glides gently rather than jumps.
+    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, spring(stiffness = if (adjusting) Spring.StiffnessVeryLow else Spring.StiffnessLow), label = "autoZoom")
     val autoOn = transform.auto && autoFrame != null
     // Eases from a hand-set view back to the automatic one (and lets go of it at once on a touch).
     val blend by animateFloatAsState(if (autoOn) 1f else 0f, if (autoOn) spring(stiffness = Spring.StiffnessMediumLow) else snap(), label = "blend")
@@ -460,6 +477,8 @@ private const val MAX_AUTO_ZOOM = 80f
 private const val NEAR_POLE_DEG = 1.5f
 /** The view zooms in once it could zoom this much closer. */
 private const val ZOOM_IN_STEP = 1.5f
+/** How long the axis must stay put before the view zooms in on it. */
+private const val SETTLE_MS = 2000L
 /** The closest auto zoom still shows this many thresholds from the pole to the nearer edge. */
 private const val MIN_FRAME_THRESHOLDS = 4f
 

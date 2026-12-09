@@ -82,4 +82,45 @@ class FramingTest {
             }
         }
     }
+
+    @Test
+    fun boltTurnInRealTime() {
+        // A bolt turned for a few seconds, a pause, and again: frames every second, drawn every 250 ms.
+        val lat = -33.9; val lon = 151.2
+        val cat = Catalog.bundled()
+        val sim = SkySimulator(cat, SimConfig(latDeg = lat, lonDeg = lon))
+        val engine = AlignmentEngine(cat, EngineConfig(latDeg = lat, lonDeg = lon))
+        val place = Place(lat, lon, true)
+        var t = 1796360400000L
+        var last: Snapshot? = null
+        var rotated = 0
+        for (i in 0 until 60) {
+            val s = engine.process(sim.render(t, 1_000_000)); t += 1500; last = s
+            if (s.phase == Phase.AXIS && s.solution != null && rotated < 2) { sim.rotateRa(30.0); rotated++ }
+            if (s.phase == Phase.ADJUST && s.guidanceSteady) break
+        }
+        val first = sim.render(t, 1_000_000); t += 1000
+        last = engine.process(first)
+        var shown by mutableStateOf(state(last!!, first, place))
+        rule.setContent { PoleFasterTheme(true) { AlignScreen(shown, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        var n = 0
+        fun second(turn: Double) {
+            val g = last?.guidance
+            if (turn > 0 && g?.altArcmin != null) sim.adjust(g.altArcmin!! * turn, g.azArcmin!! * turn)
+            val f = sim.render(t, 1_000_000); t += 1000
+            val s = engine.process(f); last = s
+            shown = state(s, f, place)
+            repeat(4) {
+                rule.mainClock.advanceTimeBy(250)
+                rule.onRoot().captureRoboImage("build/screenshots/anim/${(n++).toString().padStart(3, '0')}.png")
+            }
+        }
+        repeat(3) { second(0.0) }
+        repeat(5) { second(0.1) }
+        repeat(5) { second(0.0) }
+        repeat(5) { second(0.1) }
+        repeat(5) { second(0.0) }
+    }
 }
