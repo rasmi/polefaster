@@ -8,6 +8,9 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
 import android.os.SystemClock
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -28,7 +31,6 @@ class LocationHelper(context: Context) {
     suspend fun fix(): Place? {
         if (!hasPermission()) return null
         val providers = buildList {
-            // GPS works with no network, so prefer it when allowed.
             if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) add(LocationManager.GPS_PROVIDER)
             add(LocationManager.FUSED_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)
@@ -36,8 +38,17 @@ class LocationHelper(context: Context) {
         providers.firstNotNullOfOrNull { p ->
             try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }?.takeIf { ageMs(it) < RECENT_MS }
         }?.let { return it.toPlace() }
-        for (p in providers) current(p)?.let { return it.toPlace() }
-        return null
+        if (providers.isEmpty()) return null
+        // Ask every provider at once and take the first fix: GPS works with no network but can
+        // take a while indoors, while the network one is usually quick.
+        return coroutineScope {
+            val fixes = Channel<Location?>(providers.size)
+            val asks = providers.map { p -> launch { fixes.send(current(p)) } }
+            var first: Location? = null
+            for (i in providers.indices) { first = fixes.receive(); if (first != null) break }
+            asks.forEach { it.cancel() }
+            first?.toPlace()
+        }
     }
 
     @SuppressLint("MissingPermission")

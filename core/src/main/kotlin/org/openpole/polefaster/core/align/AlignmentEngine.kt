@@ -14,8 +14,12 @@ import kotlin.math.max
 data class EngineConfig(
     /** Aligned when the error is under this, arcminutes. */
     val thresholdArcmin: Double = 2.0,
-    /** ...and stays under it for this long. */
-    val holdMs: Long = 3000,
+    /**
+     * ...for this many solved frames in a row. Frames, not seconds: exposures run from 0.1 s to
+     * 4 s. The first frame after the bolts stop may have been exposed partly while they moved;
+     * the next one shows where the mount settled.
+     */
+    val holdFrames: Int = 2,
     /** Aim at the true pole instead of the refracted pole the camera sees. */
     val aimTruePole: Boolean = false,
     /** Rotation in RA needed to fit the axis, degrees. */
@@ -87,7 +91,7 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
 
     private var lastGuidance: Guidance? = null
     private var lastGuidanceTime = 0L
-    private var holdStart = -1L
+    private var holdCount = 0
     private var result: AlignmentResult? = null
 
     fun updateConfig(c: EngineConfig) {
@@ -116,12 +120,8 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
     }
 
     /** Go back to adjusting after reaching the target. */
-    fun keepAdjusting() {
-        if (phase == Phase.DONE) { phase = Phase.ADJUST; resetHold(); result = null }
-    }
-
     private fun resetAxisSearch() { axisRef = null; axisRefSolution = null; pendingAxis = null }
-    private fun resetHold() { holdStart = -1; lastGuidance = null }
+    private fun resetHold() { holdCount = 0; lastGuidance = null }
 
     private fun solverFor(n: Boolean, timeMs: Long, w: Int, h: Int): PlateSolver {
         val day = timeMs / 86_400_000L
@@ -185,15 +185,18 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
                     lastGuidance = guidance; lastGuidanceTime = frame.timeMs
                     if (phase == Phase.ADJUST) {
                         if (steady && guidance.totalArcmin < config.thresholdArcmin) {
-                            if (holdStart < 0) holdStart = frame.timeMs
-                            hold = ((frame.timeMs - holdStart).toDouble() / config.holdMs).coerceIn(0.0, 1.0)
+                            holdCount++
+                            hold = (holdCount.toDouble() / config.holdFrames).coerceAtMost(1.0)
                             if (hold >= 1.0) {
                                 phase = Phase.DONE
                                 result = AlignmentResult(guidance.totalArcmin, frame.timeMs - sessionStart)
                             }
                         } else if (guidance.totalArcmin >= config.thresholdArcmin) {
-                            holdStart = -1
+                            holdCount = 0
                         }
+                    } else if (steady && guidance.totalArcmin >= config.thresholdArcmin * LEAVE_FACTOR) {
+                        // Moved off after aligning (a bump, or turning the bolts again): back to the arrows.
+                        phase = Phase.ADJUST; resetHold(); result = null
                     } else {
                         hold = 1.0
                     }
@@ -307,3 +310,6 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
         return out
     }
 }
+
+/** Once aligned, the error must grow this much past the threshold to go back to adjusting, so noise near it doesn't flick between the two. */
+private const val LEAVE_FACTOR = 1.25

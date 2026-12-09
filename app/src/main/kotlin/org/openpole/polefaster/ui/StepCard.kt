@@ -48,7 +48,6 @@ class StepActions(
     val undoTaps: () -> Unit,
     val chartMatched: () -> Unit,
     val remeasureAxis: () -> Unit,
-    val keepAdjusting: () -> Unit,
     val restart: () -> Unit,
     val openSettings: () -> Unit,
     val simRotate: (Double) -> Unit,
@@ -106,8 +105,11 @@ private fun CardBody(s: UiState, a: StepActions) {
             }
             SourceState.NeedsPermission -> Title("Allow USB access")
             SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> {
-                Title("Connecting…")
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.sky, trackColor = LocalPalette.current.faint)
+                // The simulated sky is the sky where you are, so it waits for a location.
+                if (s.kind == SourceKind.SIMULATOR && s.place == null) WaitingForLocation(a) else {
+                    Title("Connecting…")
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.sky, trackColor = LocalPalette.current.faint)
+                }
             }
             is SourceState.Failed -> {
                 Title("Can't connect to the PoleMaster")
@@ -143,27 +145,37 @@ private fun CardBody(s: UiState, a: StepActions) {
         }
         Phase.ADJUST -> {
             val g = snap.guidance
-            if (g == null) Title("Adjust the bolts") else Readout(g, snap.guidanceSteady, snap.holdProgress, s.settings.thresholdArcmin)
-            if (snap.usingSavedAxis || g?.altArcmin == null) Actions {
-                if (snap.usingSavedAxis) TextButton(a.remeasureAxis) { Text("Re-measure axis", color = LocalPalette.current.sky) }
-                if (g?.altArcmin == null) TextButton(a.openSettings) { Text("Add location", color = LocalPalette.current.sky) }
+            // Which bolt to turn depends on where you are, so wait for a location first.
+            val noPlace = g != null && g.altArcmin == null && g.totalArcmin >= s.settings.thresholdArcmin
+            when {
+                g == null -> Title("Adjust the bolts")
+                noPlace -> WaitingForLocation(a)
+                else -> Readout(g, s.settings.thresholdArcmin)
+            }
+            if (snap.usingSavedAxis) Actions {
+                TextButton(a.remeasureAxis) { Text("Re-measure axis", color = LocalPalette.current.sky) }
             }
         }
         Phase.DONE -> {
-            val r = snap.result
+            // Live: it goes back to the arrows on its own if the mount moves off.
+            val err = snap.guidance?.totalArcmin ?: snap.result?.errorArcmin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CheckGlyph(LocalPalette.current.good, 40.dp)
                 Spacer(Modifier.width(12.dp))
                 // Green means aligned, everywhere.
                 Title("Aligned", LocalPalette.current.good)
             }
-            if (r != null) Body("${formatArcmin(r.errorArcmin)} from the pole")
-            Actions {
-                Primary("Keep adjusting", a.keepAdjusting)
-                Secondary("Start over", a.restart)
-            }
+            if (err != null) Body("${formatArcmin(err)} from the pole")
+            // A simulated mount can start again from far out; a real one just stays aligned.
+            if (s.kind == SourceKind.SIMULATOR) Actions { Secondary("Start over", a.restart) }
         }
     }
+}
+
+@Composable
+private fun WaitingForLocation(a: StepActions) {
+    Title("Waiting for location…")
+    Actions { Secondary("Type it in", a.openSettings) }
 }
 
 private const val MIN_ROTATION_DEG = 30.0
@@ -186,7 +198,7 @@ private fun RotationMeter(rot: Double, enough: Boolean) {
 
 /** The total error, large; the arrows on the image say which bolt to turn. */
 @Composable
-private fun Readout(g: Guidance, steady: Boolean, hold: Double, threshold: Double) {
+private fun Readout(g: Guidance, threshold: Double) {
     val p = LocalPalette.current
     val within = g.totalArcmin < threshold
     val color = if (within) p.good else p.sky
@@ -194,9 +206,6 @@ private fun Readout(g: Guidance, steady: Boolean, hold: Double, threshold: Doubl
         Text(formatArcmin(g.totalArcmin), style = MaterialTheme.typography.displaySmall.merge(Mono), color = color)
         Spacer(Modifier.width(10.dp))
         Text(if (within) "Hold steady" else "to go", style = MaterialTheme.typography.titleLarge, color = color, modifier = Modifier.padding(bottom = 6.dp))
-    }
-    if (within && hold > 0) {
-        LinearProgressIndicator({ hold.toFloat() }, Modifier.fillMaxWidth().padding(top = 8.dp), color = p.good, trackColor = p.faint)
     }
 }
 
@@ -227,7 +236,7 @@ private fun ManualBody(s: UiState, a: StepActions) {
         }
         ManualStage.ADJUST -> {
             val g = m.guidance
-            if (g == null) Title("Adjust the bolts") else Readout(g, true, 0.0, s.settings.thresholdArcmin)
+            if (g == null) Title("Adjust the bolts") else Readout(g, s.settings.thresholdArcmin)
             Actions { Secondary("Cancel", a.stopManual) }
         }
     }

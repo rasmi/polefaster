@@ -121,9 +121,12 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { feedbackLoop() }
     }
 
+    /** Where the sky is: the simulated sky's own place, or the user's. */
+    private fun skyPlace(s: UiState): Place? = simulator?.place ?: s.place
+
     private fun engineConfig(s: UiState) = EngineConfig(
         thresholdArcmin = s.settings.thresholdArcmin,
-        latDeg = s.place?.lat, lonDeg = s.place?.lon,
+        latDeg = skyPlace(s)?.lat, lonDeg = skyPlace(s)?.lon,
         savedAxis = if (s.kind == SourceKind.CAMERA) s.settings.savedAxis else null,
     )
 
@@ -166,10 +169,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     fun useCamera() = switchTo(camera, SourceKind.CAMERA)
 
-    fun useSimulator() {
-        val p = _ui.value.place ?: Place(50.0, 0.0, false)
-        switchTo(SimulatedSource(catalog, p.lat, p.lon, viewModelScope), SourceKind.SIMULATOR)
-    }
+    fun useSimulator() = switchTo(SimulatedSource(catalog, { _ui.value.place }, viewModelScope), SourceKind.SIMULATOR)
 
 
     val simulator: SimulatedSource? get() = source as? SimulatedSource
@@ -276,15 +276,18 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Flow controls ----
 
     fun remeasureAxis() { viewModelScope.launch(worker) { engine?.remeasureAxis() }; updateSettings { it.copy(savedAxis = null) } }
-    fun restart() = viewModelScope.launch(worker) { engine?.restart(); _ui.update { it.copy(manual = null) } }
-    fun keepAdjusting() = viewModelScope.launch(worker) { engine?.keepAdjusting() }
+    fun restart() {
+        // In the simulator, a fresh mount that is far out again.
+        if (simulator != null) { useSimulator(); return }
+        viewModelScope.launch(worker) { engine?.restart(); _ui.update { it.copy(manual = null) } }
+    }
 
     // ---- Manual fallback ----
 
     fun startManual() {
         val st = _ui.value
         val t = System.currentTimeMillis()
-        val north = st.snapshot?.north ?: ((st.place?.lat ?: 1.0) >= 0)
+        val north = st.snapshot?.north ?: ((skyPlace(st)?.lat ?: 1.0) >= 0)
         val pole = Astro.cip(t).let { if (north) it else -it }
         val sol = st.snapshot?.solution
         template = ManualTemplate(catalog.forDate(t, north), pole, st.imageWidth, st.imageHeight, sol?.scaleArcsec ?: 30.0, sol?.wcs?.parity ?: 1)
@@ -330,7 +333,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         val axis = m.axis
         val st = _ui.value
         val guidance = if (m.stage == ManualStage.ADJUST && axis != null) {
-            val zen = st.place?.let { GuidanceMath.zenithGcrs(frame.timeMs, it.lat, it.lon) }
+            val zen = skyPlace(st)?.let { GuidanceMath.zenithGcrs(frame.timeMs, it.lat, it.lon) }
             GuidanceMath.compute(t.toWcs(), axis[0], axis[1], t.pole, zen)
         } else null
         return m.copy(chart = chartDots(), poleX = t.poleX, poleY = t.poleY, guidance = guidance)
@@ -364,11 +367,11 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
             val st = _ui.value
             val s = st.snapshot
             val g = st.manual?.guidance ?: s?.guidance
-            val active = g != null && (st.manual?.stage == ManualStage.ADJUST || (s?.phase == Phase.ADJUST && s.guidanceSteady))
+            val active = g?.altArcmin != null && (st.manual?.stage == ManualStage.ADJUST || (s?.phase == Phase.ADJUST && s.guidanceSteady))
             if (active) {
                 feedback.tick()
-                if (st.settings.sound) withContext(Dispatchers.Default) { feedback.beep(g.totalArcmin, st.settings.thresholdArcmin) }
-                delay(feedback.intervalMs(g.totalArcmin))
+                if (st.settings.sound) withContext(Dispatchers.Default) { feedback.beep(g!!.totalArcmin, st.settings.thresholdArcmin) }
+                delay(feedback.intervalMs(g!!.totalArcmin))
             } else {
                 delay(300)
             }

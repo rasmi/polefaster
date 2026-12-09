@@ -10,9 +10,13 @@ import kotlin.math.min
 /**
  * Finds a spot for each label on the sky: on screen, and clear of the markers, the arrows and
  * the labels already placed. Each label offers a few spots in order of preference; the first
- * clear one wins, else the least bad.
+ * clear one wins, else the least bad. A label stays where it was (kept in [memory] between
+ * frames) for as long as that spot stays clear, so it doesn't flick between two spots.
  */
-class Placer(private val width: Float, private val height: Float, private val pad: Float) {
+class Placer(
+    private val width: Float, private val height: Float, private val pad: Float,
+    private val memory: MutableMap<String, Offset> = mutableMapOf(),
+) {
     private val rects = mutableListOf<Rect>()
     private val circles = mutableListOf<Pair<Offset, Float>>()
     private val segments = mutableListOf<Triple<Offset, Offset, Float>>()
@@ -24,13 +28,18 @@ class Placer(private val width: Float, private val height: Float, private val pa
     fun centre(anchor: Offset, d: Offset, dist: Float, box: IntSize): Offset =
         anchor + d * (dist + abs(d.x) * box.width / 2 + abs(d.y) * box.height / 2)
 
-    /** The top-left of the chosen spot among [centres]; it is then taken. */
-    fun place(box: IntSize, centres: List<Offset>): Offset {
-        var best = centres.first(); var bestCost = Float.MAX_VALUE
-        for (c in centres) {
-            val cost = cost(rectAt(c, box))
-            if (cost < bestCost) { best = c; bestCost = cost; if (cost == 0f) break }
+    /** The top-left of the chosen spot among [centres] for the label [key]; it is then taken. */
+    fun place(key: String, box: IntSize, centres: List<Offset>): Offset {
+        val costs = centres.map { cost(rectAt(it, box)) }
+        // The spot nearest last frame's, if it is still clear (a little past the screen's edge is
+        // fine: the label is pushed back on) and has only moved with the sky.
+        val kept = memory[key]?.let { last ->
+            centres.indices.filter { costs[it] < 20f * pad }.minByOrNull { (centres[it] - last).getDistance() }
+                ?.takeIf { (centres[it] - last).getDistance() < 4f * pad }
         }
+        val i = kept ?: centres.indices.firstOrNull { costs[it] == 0f } ?: centres.indices.minBy { costs[it] }
+        val best = centres[i]
+        memory[key] = best
         val r = rectAt(best, box)
         val x = r.left.coerceIn(pad, max(pad, width - r.width - pad))
         val y = r.top.coerceIn(pad, max(pad, height - r.height - pad))

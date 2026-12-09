@@ -61,7 +61,7 @@ class ViewTransform {
 
 /**
  * The sky as the camera sees it, with the pole, the RA axis, the target ring
- * and star names drawn on top. Pinch to zoom, double-tap to zoom on the target.
+ * and star names drawn on top. Pinch to zoom, double-tap to reset the view.
  */
 @Composable
 fun LiveView(
@@ -95,7 +95,7 @@ fun LiveView(
     val poleY by animateFloatAsState(tgtY ?: ih / 2, ease, label = "poleY")
     val axisPx = manual?.axis ?: snap?.axisPx
     val ringError = g?.totalArcmin?.toFloat()
-    val ring by animateFloatAsState(ringError ?: 0f, frameSpring, label = "ring")
+    val placeMemory = remember { mutableMapOf<String, Offset>() }
 
     // Auto zoom while adjusting: the axis and the pole fill the middle of the view, so the
     // gap stays easy to see as it shrinks.
@@ -151,7 +151,6 @@ fun LiveView(
     val tapState = rememberUpdatedState(onTap)
     val moveState = rememberUpdatedState(onChartMove)
     val chartState = rememberUpdatedState(chartMode)
-    val targetState = rememberUpdatedState(if (tgtX != null && tgtY != null) Offset(tgtX, tgtY) else null)
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
     // The image covers the whole view (cropping its sides on a phone); pinching out shows all of it.
@@ -161,7 +160,7 @@ fun LiveView(
     fun viewCenter() = Offset(canvasSize.width / 2f, insetTop + visibleH() / 2f)
     fun zoomNow(): Float = if (!autoOn) transform.zoom else
         // Leave room at the sides for the arrows' labels.
-        min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(1f, MAX_AUTO_ZOOM)
+        min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
         val want = if (!autoOn) transform.pan else -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
@@ -193,7 +192,6 @@ fun LiveView(
     val zoomState = rememberUpdatedState(::zoomNow)
     val panState = rememberUpdatedState(::panNow)
     val toImageState = rememberUpdatedState(::toImage)
-    val mState = rememberUpdatedState<(Offset) -> Offset> { m(it) }
 
     Canvas(
         modifier
@@ -227,15 +225,8 @@ fun LiveView(
                         show.cancel(); holding = false
                     },
                     onTap = { o -> val i = toImageState.value(o); tapState.value(i.x.toDouble(), i.y.toDouble()) },
-                    onDoubleTap = { o ->
-                        if (transform.zoom > 1.5f || autoState.value) transform.reset() else {
-                            val t = targetState.value ?: toImageState.value(o)
-                            transform.auto = false
-                            transform.zoom = 4f
-                            val s = baseScale() * 4f
-                            transform.pan = -mState.value(Offset((t.x - iw / 2) * s, (t.y - ih / 2) * s))
-                        }
-                    },
+                    // Back to the automatic view, however it was zoomed or panned.
+                    onDoubleTap = { transform.reset() },
                 )
             },
     ) {
@@ -265,7 +256,7 @@ fun LiveView(
             ink.ring(p.sky.copy(alpha = 0.5f), unit * 1.6f, toScreen(st.x.toFloat(), st.y.toFloat()), unit * 0.25f)
         }
         // Labels are placed last, once every marker and arrow is known, so none sit on another.
-        val placer = Placer(size.width, size.height, unit)
+        val placer = Placer(size.width, size.height, unit, placeMemory)
         val labels = mutableListOf<Pair<Int, () -> Unit>>()
         val labelStyle = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE)
         val right = Offset(1f, 0f); val down = Offset(0f, 1f)
@@ -278,7 +269,7 @@ fun LiveView(
             labels += 3 to {
                 val layout = text.measure(l.name, labelStyle, softWrap = false)
                 val d = unit * 4f
-                ink.text(layout, placer.place(layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }))
+                ink.text(layout, placer.place("star ${l.name}", layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }))
             }
         }
         // Manual chart.
@@ -321,7 +312,7 @@ fun LiveView(
                     Offset(side, 0f) to arm, Offset(side * diag, diag) to ring, down to arm, Offset(side * diag, -diag) to ring,
                     -down to arm, Offset(-side * diag, diag) to ring, Offset(-side, 0f) to arm, Offset(-side * diag, -diag) to ring,
                 )
-                ink.text(label, placer.place(label.size, spots.map { (d, dist) -> placer.centre(pole, d, dist, label.size) }))
+                ink.text(label, placer.place("pole", label.size, spots.map { (d, dist) -> placer.centre(pole, d, dist, label.size) }))
             }
         }
         if (axisO != null) {
@@ -336,16 +327,13 @@ fun LiveView(
                 val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
                 val dirs = listOf(right, -right, down, -down, Offset(diag, diag), Offset(-diag, diag), Offset(diag, -diag), Offset(-diag, -diag))
                     .sortedByDescending { it.x * away.x + it.y * away.y }
-                ink.text(label, placer.place(label.size, dirs.map { placer.centre(axisO, it, ar + unit, label.size) }))
+                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, ar + unit, label.size) }))
             }
         }
         if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
             ink.layer()
-            // With a location the arrows show the way; without one, a ring the size of the error.
-            val arcsecPerPx = snap?.solution?.scaleArcsec ?: 30.0
-            val r = max(unit * 2.5f, (ring * 60f / arcsecPerPx.toFloat()) * s)
-            if (g?.upPx == null && !within) ink.ring(tColor, r, axisO, unit * 0.5f)
-            if (!within) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)
+            // The arrows need a location; until there is one the card says it is waiting.
+            if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)
         }
         // Most important first: the arrows' amounts, then the pole, the axis, star names.
         labels.sortedBy { it.first }.forEach { it.second() }
@@ -402,13 +390,8 @@ private fun DrawScope.boltArrows(
     ink: Ink, placer: Placer, labels: MutableList<Pair<Int, () -> Unit>>,
     g: Guidance, up: Offset?, axis: Offset, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
 ) {
-    val alt = g.altArcmin; val az = g.azArcmin
-    if (up == null || alt == null || az == null) {
-        ink.line(c.copy(alpha = 0.7f), axis, pole, unit * 0.35f)
-        placer.segment(axis, pole, unit)
-        return
-    }
-    val u = up
+    val alt = g.altArcmin ?: return; val az = g.azArcmin ?: return
+    val u = up ?: return
     val d = pole - axis
     val corner = axis + u * (d.x * u.x + d.y * u.y)
     val style = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Bold, color = c, fontSize = 28.sp)
@@ -439,7 +422,7 @@ private fun DrawScope.boltArrows(
                 listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.8f).map { t -> placer.centre(from + (to - from) * t, side, unit * dist, layout.size) }
             }
             val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, unit * 2f, layout.size) + beside(14f) + beside(22f)
-            ink.text(layout, placer.place(layout.size, spots))
+            ink.text(layout, placer.place(label, layout.size, spots))
         }
         return true
     }

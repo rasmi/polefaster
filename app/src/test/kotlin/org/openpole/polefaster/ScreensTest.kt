@@ -21,6 +21,7 @@ import org.openpole.polefaster.ui.SettingsActions
 import org.openpole.polefaster.ui.SettingsSheet
 import org.openpole.polefaster.ui.StepActions
 import org.openpole.polefaster.usb.SourceState
+import org.openpole.polefaster.SourceKind
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RobolectricTestRunner
@@ -33,14 +34,14 @@ import org.robolectric.RobolectricTestRunner
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreensTest {
-    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
+    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val start = 1796360400000L
 
-    private fun session(lat: Double = 52.0, lon: Double = 5.0): List<Pair<Snapshot, Frame>> {
+    private fun session(lat: Double = 52.0, lon: Double = 5.0, located: Boolean = true): List<Pair<Snapshot, Frame>> {
         val cat = Catalog.bundled()
         val c = SimConfig(latDeg = lat, lonDeg = lon)
         val sim = SkySimulator(cat, c)
-        val engine = AlignmentEngine(cat, EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg))
+        val engine = AlignmentEngine(cat, if (located) EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg) else EngineConfig())
         val out = ArrayList<Pair<Snapshot, Frame>>()
         var t = start; var rotated = 0
         for (i in 0 until 40) {
@@ -49,7 +50,7 @@ class ScreensTest {
             out.add(s to f)
             when (s.phase) {
                 Phase.AXIS -> if (rotated < 2 && s.solution != null) { sim.rotateRa(30.0); rotated++ }
-                Phase.ADJUST -> s.guidance?.takeIf { s.guidanceSteady && it.totalArcmin > 1.2 }?.let { sim.adjust(it.altArcmin!! * 0.75, it.azArcmin!! * 0.75) }
+                Phase.ADJUST -> s.guidance?.takeIf { s.guidanceSteady && it.totalArcmin > 1.2 }?.let { g -> g.altArcmin?.let { sim.adjust(it * 0.75, g.azArcmin!! * 0.75) } }
                 Phase.DONE -> return out
                 else -> Unit
             }
@@ -58,7 +59,7 @@ class ScreensTest {
         return out
     }
 
-    private fun state(s: Snapshot, f: Frame, red: Boolean = true, place: Place = Place(52.0, 5.0, true)) = UiState(
+    private fun state(s: Snapshot, f: Frame, red: Boolean = true, place: Place? = Place(52.0, 5.0, true)) = UiState(
         source = SourceState.Streaming(7.7, 120, 0, "PoleMaster"),
         snapshot = s, image = FrameImage().render(f, s.detection, red),
         settings = AppSettings(redNight = red, guideSeen = true), place = place, gpsFix = true,
@@ -100,6 +101,16 @@ class ScreensTest {
         val axis = run.first { it.first.phase == Phase.AXIS && it.first.solution != null }
         shot("2b-axis-south") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+    }
+
+    @Test
+    fun noLocation() {
+        // Without a location the bolt step waits, and so does the simulator.
+        val run = session(located = false)
+        val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
+        shot("3d-adjust-no-location") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = null), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        val waiting = UiState(kind = SourceKind.SIMULATOR, source = SourceState.Starting, settings = AppSettings(guideSeen = true))
+        shot("8b-sim-waiting") { PoleFasterTheme(true) { AlignScreen(waiting, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
     @Test

@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import org.openpole.polefaster.core.align.Phase
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +44,9 @@ fun AlignScreen(
     bar: BarActions,
 ) {
     val transform = remember { ViewTransform() }
+    // A new start (or a new source) goes back to the automatic view.
+    val fresh = s.snapshot?.phase.let { it == null || it == Phase.SEARCHING }
+    LaunchedEffect(fresh) { if (fresh) transform.reset() }
     val tap: (Double, Double) -> Unit = { x, y -> if (s.manual?.stage == ManualStage.TAP_STAR) onTap(x, y) }
     // The sky fills the whole screen; the buttons and the card float over it. The view's
     // insets are fixed, so a taller card never moves the sky.

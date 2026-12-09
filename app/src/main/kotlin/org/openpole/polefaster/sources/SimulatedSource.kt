@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.openpole.polefaster.Place
 import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.sim.SimConfig
 import org.openpole.polefaster.core.sim.SkySimulator
@@ -21,13 +22,16 @@ import org.openpole.polefaster.usb.SourceState
 /**
  * A PoleMaster on a badly aligned mount, simulated from the real catalog,
  * so the whole flow can be tried indoors. The mount's RA axis and bolts
- * are turned with on-screen controls.
+ * are turned with on-screen controls. It shows tonight's sky where you are,
+ * so it waits for a location before the first frame.
  */
-class SimulatedSource(catalog: Catalog, latDeg: Double, lonDeg: Double, private val scope: CoroutineScope) : FrameSource {
-    val sim = SkySimulator(
-        catalog,
-        SimConfig(latDeg = latDeg, lonDeg = lonDeg, altErrorArcmin = 75.0, azErrorArcmin = -110.0, seed = (System.currentTimeMillis() % 1000).toInt()),
-    )
+class SimulatedSource(private val catalog: Catalog, private val where: () -> Place?, private val scope: CoroutineScope) : FrameSource {
+    /** The simulated mount, once there is a location. */
+    @Volatile var sim: SkySimulator? = null
+        private set
+    /** Where the simulated sky is. */
+    @Volatile var place: Place? = null
+        private set
     private val _state = MutableStateFlow<SourceState>(SourceState.Starting)
     override val state: StateFlow<SourceState> = _state
     private val _frames = MutableSharedFlow<Frame>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -40,12 +44,21 @@ class SimulatedSource(catalog: Catalog, latDeg: Double, lonDeg: Double, private 
     override fun start() {
         if (job != null) return
         job = scope.launch(Dispatchers.Default) {
+            val model = sim ?: run {
+                var p = where()
+                while (p == null) { delay(500); p = where() }
+                place = p
+                SkySimulator(
+                    catalog,
+                    SimConfig(latDeg = p.lat, lonDeg = p.lon, altErrorArcmin = 75.0, azErrorArcmin = -110.0, seed = (System.currentTimeMillis() % 1000).toInt()),
+                ).also { sim = it }
+            }
             var last = System.currentTimeMillis()
             while (isActive) {
                 val e = exposureMs
                 delay(e.toLong() + 130)
                 val now = System.currentTimeMillis()
-                val f = sim.render(now - 130 - e / 2, e * 1000, gain)
+                val f = model.render(now - 130 - e / 2, e * 1000, gain)
                 _frames.emit(f)
                 count++
                 _state.value = SourceState.Streaming(1000.0 / (now - last).coerceAtLeast(1), count, 0, "Simulated sky")

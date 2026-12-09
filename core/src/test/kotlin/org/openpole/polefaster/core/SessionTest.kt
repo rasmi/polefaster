@@ -97,6 +97,33 @@ class SessionTest {
     }
 
     @Test
+    fun movingOffAfterAligningBringsBackTheArrows() {
+        val c = SimConfig(latDeg = 52.0, lonDeg = 5.0)
+        val cfg = EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg)
+        val sim = SkySimulator(cat, c)
+        val engine = AlignmentEngine(cat, cfg)
+        var t = start
+        var rotated = 0.0
+        val phases = mutableListOf<Phase>()
+        var bumped = false
+        for (i in 0 until 160) {
+            val s = engine.process(sim.render(t, 1_000_000))
+            phases.add(s.phase)
+            when (s.phase) {
+                Phase.AXIS -> if (rotated < 60 && s.solution != null) { sim.rotateRa(30.0); rotated += 30 }
+                Phase.ADJUST -> if (bumped) break else s.guidance?.takeIf { s.guidanceSteady && it.totalArcmin > 1.2 }
+                    ?.let { sim.adjust(it.altArcmin!! * 0.8, it.azArcmin!! * 0.8) }
+                // A knock on the mount after aligning.
+                Phase.DONE -> if (!bumped) { sim.adjust(8.0, 0.0); bumped = true }
+                else -> Unit
+            }
+            t += 1500
+        }
+        assertTrue(bumped, "never aligned: ${phases.distinct()}")
+        assertEquals(Phase.ADJUST, phases.last(), "stayed aligned after the bump")
+    }
+
+    @Test
     fun axisFitFindsTheTrueAxis() {
         val c = SimConfig()
         val sim = SkySimulator(cat, c)
