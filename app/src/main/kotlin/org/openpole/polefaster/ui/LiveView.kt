@@ -66,10 +66,11 @@ class ViewTransform {
     fun reset() { zoom = 1f; pan = Offset.Zero; auto = true }
 }
 
-/** Where the auto framing holds the view while adjusting: its centre in image pixels, and its zoom. */
+/** The zoom the auto framing holds, and for which step. */
 private class HeldFrame {
     var on = false
-    var cx = 0f; var cy = 0f; var zoom = 1f
+    var adjusting = false
+    var zoom = 1f
     /** Counts double-taps; each one frames afresh. */
     val refits = mutableIntStateOf(0)
     var seen = 0
@@ -106,9 +107,10 @@ fun LiveView(
     val tgtY = (g?.targetY ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleY ?: snap?.polePx?.get(1))?.toFloat()
     val ease = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     // Springs, not fixed-length tweens: they follow a target that moves every frame without restarting.
-    val poleX by animateFloatAsState(tgtX ?: iw / 2, ease, label = "poleX")
-    val poleY by animateFloatAsState(tgtY ?: ih / 2, ease, label = "poleY")
     val axisPx = manual?.axis ?: snap?.axisPx
+    // The axis glides from frame to frame; the pole is drawn where it is, pinned in the middle.
+    val axisDx by animateFloatAsState(if (axisPx != null && tgtX != null) axisPx[0].toFloat() - tgtX else 0f, ease, label = "axisDx")
+    val axisDy by animateFloatAsState(if (axisPx != null && tgtY != null) axisPx[1].toFloat() - tgtY else 0f, ease, label = "axisDy")
     val ringError = g?.totalArcmin?.toFloat()
     val placeMemory = remember { mutableMapOf<String, Offset>() }
 
@@ -146,66 +148,58 @@ fun LiveView(
     // A double-tap frames afresh.
     val refit = held.refits.intValue
     if (refit != held.seen) { held.seen = refit; held.on = false }
-    // Auto framing: where the view centres (image pixels) and how far it zooms.
+    // Auto framing: the pole sits in the middle of the free space, fixed to the sky, so the stars
+    // hold still and the axis is seen moving onto it. Only the zoom changes, always about the pole.
     val autoFrame: FloatArray? = if (canvasSize.width == 0 || canvasSize.height == 0 || tgtX == null || tgtY == null) {
-        null
-    } else if (!adjusting) {
         held.on = false
-        // Before adjusting: the stars fill the screen, with the pole and the named stars next to it
-        // in the middle, zoomed in just enough (if at all) to keep the image's edge off the screen.
+        null
+    } else {
         val pole = Offset(tgtX, tgtY)
-        val near = NEAR_POLE_DEG * 3600f / scaleArcsec
-        val pts = listOf(pole) + snap?.labels.orEmpty().map { Offset(it.x.toFloat(), it.y.toFloat()) }.filter { (it - pole).getDistance() < near }
-        val w = pts.maxOf { it.x } - pts.minOf { it.x }; val h = pts.maxOf { it.y } - pts.minOf { it.y }
-        val cx = (pts.maxOf { it.x } + pts.minOf { it.x }) / 2; val cy = (pts.maxOf { it.y } + pts.minOf { it.y }) / 2
-        val c = viewCenter(); val b = baseScale()
-        val px = cx.coerceIn(1f, iw - 1f); val py = cy.coerceIn(1f, ih - 1f)
-        val need = maxOf(c.x / px, (canvasSize.width - c.x) / (iw - px), c.y / py, (canvasSize.height - insetBottom - c.y) / (ih - py)) / b
-        val fit = min(0.8f * canvasSize.width / max(w, 1f), 0.8f * visibleH() / max(h, 1f)) / b
-        floatArrayOf(cx, cy, min(need, fit).coerceIn(1f, MAX_FILL_ZOOM))
-    } else if (axisPx != null) {
-        // While adjusting: the axis, the pole and the corner of the two arrows, and never less
-        // than a patch of sky wide enough to hold some stars.
-        val ax = axisPx[0].toFloat(); val ay = axisPx[1].toFloat()
-        val pts = mutableListOf(Offset(ax, ay), Offset(tgtX, tgtY))
-        g?.upPx?.let { up ->
-            val ux = up[0].toFloat(); val uy = up[1].toFloat()
-            val k = (tgtX - ax) * ux + (tgtY - ay) * uy
-            pts.add(Offset(ax + ux * k, ay + uy * k))
-        }
-        // Measured the way the screen will show it (turned to the final orientation).
-        val o = pts.map { m(it, unwrapped[0]) }
-        val zone = max(2f * state.settings.thresholdArcmin.toFloat(), MIN_FRAME_ARCMIN) * 60f / scaleArcsec
-        val w = max(o.maxOf { it.x } - o.minOf { it.x }, zone); val h = max(o.maxOf { it.y } - o.minOf { it.y }, zone)
-        val c = Offset((o.maxOf { it.x } + o.minOf { it.x }) / 2, (o.maxOf { it.y } + o.minOf { it.y }) / 2)
-        val ci = rotate(if (mirror) Offset(-c.x, c.y) else c, -unwrapped[0])
-        // At best they fill the middle, with room at the sides for the arrows' labels, zoomed out
-        // past the image if that is what it takes to show them all.
-        val b = baseScale()
-        val best = min(0.5f * canvasSize.width / w, 0.7f * visibleH() / h).div(b).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
-        // But the view holds still while the mount moves, so the pole is seen closing on the axis.
-        // It moves only when a point nears the edge, or zooms in once the gap has shrunk by a third.
-        val edge = 12f * min(canvasSize.width, canvasSize.height) / 100f
-        val roomX = canvasSize.width / 2f - edge; val roomY = visibleH() / 2f - edge
-        if (!held.on) {
-            held.on = true; held.cx = ci.x; held.cy = ci.y; held.zoom = best
-        } else {
-            val s = b * held.zoom
-            val out = pts.any { val d = m(it - Offset(held.cx, held.cy), unwrapped[0]) * s; abs(d.x) > roomX || abs(d.y) > roomY }
-            if (out) {
-                held.cx = ci.x; held.cy = ci.y
-                if (w * s > 2 * roomX || h * s > 2 * roomY) held.zoom = best
-            } else if (best > held.zoom * ZOOM_IN_STEP) {
-                held.cx = ci.x; held.cy = ci.y; held.zoom = best
+        val b = baseScale(); val c = viewCenter()
+        val unit = min(canvasSize.width, canvasSize.height) / 100f
+        // Room from the pole to the edges of the free space, less a margin for markers and labels.
+        val roomX = canvasSize.width / 2f - 14f * unit; val roomY = visibleH() / 2f - 12f * unit
+        // What must stay in view: while adjusting, the axis and the corner of the two arrows;
+        // before, the named stars near the pole.
+        val pts = if (adjusting && axisPx != null) {
+            val axis = Offset(axisPx[0].toFloat(), axisPx[1].toFloat())
+            val corner = g?.upPx?.let { up ->
+                val u = Offset(up[0].toFloat(), up[1].toFloat())
+                axis + u * ((pole - axis).x * u.x + (pole - axis).y * u.y)
             }
+            listOfNotNull(axis, corner)
+        } else {
+            val near = NEAR_POLE_DEG * 3600f / scaleArcsec
+            snap?.labels.orEmpty().map { Offset(it.x.toFloat(), it.y.toFloat()) }.filter { (it - pole).getDistance() < near }
         }
-        floatArrayOf(held.cx, held.cy, held.zoom)
-    } else null
-    // Slower while adjusting, so a step in zoom glides rather than jumps.
-    val frameSpring = spring<Float>(stiffness = if (adjusting) Spring.StiffnessLow else Spring.StiffnessMediumLow)
-    val autoCx by animateFloatAsState(autoFrame?.get(0) ?: iw / 2, frameSpring, label = "autoCx")
-    val autoCy by animateFloatAsState(autoFrame?.get(1) ?: ih / 2, frameSpring, label = "autoCy")
-    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, frameSpring, label = "autoZoom")
+        // The closest zoom that still fits them, measured the way the screen will show them.
+        val fits = pts.fold(MAX_AUTO_ZOOM) { z, p ->
+            val o = m(p - pole, unwrapped[0])
+            min(z, min(roomX / max(abs(o.x) * b, 1e-3f), roomY / max(abs(o.y) * b, 1e-3f)))
+        }
+        val want = if (adjusting) {
+            // The farthest point most of the way out, and never closer than a few times the
+            // threshold from the pole to the edge, so the last arcminutes stay big.
+            val thresholdPx = state.settings.thresholdArcmin.toFloat() * 60f / scaleArcsec
+            min(fits * 0.8f, min(roomX, roomY) / (MIN_FRAME_THRESHOLDS * thresholdPx * b))
+        } else {
+            // Zoomed in just enough (up to 2×) that the stars fill the screen down to the card.
+            val px = tgtX.coerceIn(1f, iw - 1f); val py = tgtY.coerceIn(1f, ih - 1f)
+            val need = maxOf(c.x / px, (canvasSize.width - c.x) / (iw - px), c.y / py, (canvasSize.height - insetBottom - c.y) / (ih - py)) / b
+            need.coerceIn(1f, MAX_FILL_ZOOM)
+        }
+        val target = min(want, fits).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
+        // The zoom holds while the gap changes, so the axis is seen moving. It zooms out as soon
+        // as something would leave the view, and in by a step once the gap has shrunk by a third.
+        if (!held.on || held.adjusting != adjusting) {
+            held.on = true; held.adjusting = adjusting; held.zoom = target
+        } else if (held.zoom > fits * 1.001f || target > held.zoom * ZOOM_IN_STEP || (!adjusting && target > held.zoom)) {
+            held.zoom = target
+        }
+        floatArrayOf(tgtX, tgtY, held.zoom)
+    }
+    // Slow enough that a step in zoom glides rather than jumps.
+    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, spring(stiffness = Spring.StiffnessLow), label = "autoZoom")
     val autoOn = transform.auto && autoFrame != null
     // Eases from a hand-set view back to the automatic one (and lets go of it at once on a touch).
     val blend by animateFloatAsState(if (autoOn) 1f else 0f, if (autoOn) spring(stiffness = Spring.StiffnessMediumLow) else snap(), label = "blend")
@@ -230,13 +224,13 @@ fun LiveView(
     fun zoomNow(): Float = if (autoFrame == null || blend == 0f) transform.zoom else transform.zoom + (autoZoom - transform.zoom) * blend
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
-        val auto = -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
+        val auto = autoFrame?.let { -m(Offset((it[0] - iw / 2) * s, (it[1] - ih / 2) * s)) } ?: Offset.Zero
         val want = if (autoFrame == null || blend == 0f) transform.pan else transform.pan + (auto - transform.pan) * blend
-        // Turned, the sky past the image's edge is black like the sky itself: no need to clamp. And
-        // while adjusting, the axis and pole stay in view even near the image's edge.
-        if (oriented || (adjusting && blend > 0f)) return want
-        // Keep the image covering the screen down to the card (under it only the card's words
-        // show): never pan past its edges, when it is big enough.
+        // Following the pole, it stays in the middle even near the image's edge (the sky past the
+        // edge is dark like the sky itself). Turned, there is nothing to keep square either.
+        if (oriented || (autoFrame != null && blend > 0f)) return want
+        // Panned by hand: keep the image covering the screen down to the card (under it only the
+        // card's words show), when it is big enough.
         val c = viewCenter()
         fun clamp(v: Float, center: Float, imageSize: Float, viewSize: Float): Float {
             val half = imageSize * s / 2
@@ -371,8 +365,8 @@ fun LiveView(
 
         val within = adjusting && (ringError ?: 99f) < state.settings.thresholdArcmin
         val tColor = if (within) p.good else p.sky
-        val pole = toScreen(poleX, poleY)
-        val axisO = axisPx?.let { toScreen(it[0].toFloat(), it[1].toFloat()) }
+        val pole = toScreen(tgtX ?: iw / 2, tgtY ?: ih / 2)
+        val axisO = axisPx?.let { if (tgtX != null && tgtY != null) toScreen(tgtX + axisDx, tgtY + axisDy) else toScreen(it[0].toFloat(), it[1].toFloat()) }
         // While adjusting, the pole's circle is the "aligned" zone, so it grows with the zoom.
         val zonePx = state.settings.thresholdArcmin.toFloat() * 60f / (snap?.solution?.scaleArcsec ?: 30.0).toFloat() * s
         val crossR = if (adjusting) max(unit * 9f, zonePx) else unit * 4.5f
@@ -464,10 +458,10 @@ private const val MAX_FILL_ZOOM = 2f
 private const val MAX_AUTO_ZOOM = 80f
 /** Named stars this close to the pole are kept in view with it before adjusting. */
 private const val NEAR_POLE_DEG = 1.5f
-/** While adjusting, the view zooms in once it could zoom this much closer. */
+/** The view zooms in once it could zoom this much closer. */
 private const val ZOOM_IN_STEP = 1.5f
-/** The closest auto zoom still shows this much sky, so there are stars around the pole. */
-private const val MIN_FRAME_ARCMIN = 30f
+/** The closest auto zoom still shows this many thresholds from the pole to the nearer edge. */
+private const val MIN_FRAME_THRESHOLDS = 4f
 
 /**
  * The move from the axis to the pole, split into the two bolts: an altitude leg along the

@@ -60,7 +60,7 @@ class FramingTest {
             rule.onRoot().captureRoboImage("build/screenshots/$name.png")
         }
         var rotated = 0; var axisShot = false; var moves = 0
-        for (i in 0 until 60) {
+        for (i in 0 until 90) {
             val f = sim.render(t, 1_000_000); t += 1500
             val s = engine.process(f)
             when (s.phase) {
@@ -71,9 +71,9 @@ class FramingTest {
                 Phase.ADJUST -> {
                     val g = s.guidance
                     if (g != null && s.guidanceSteady && g.altArcmin != null) {
-                        if (moves <= 4) show("f2-adjust-${moves}", s, f)
-                        // Small turns of the bolts, as by hand, then the rest of the way.
-                        val k = if (moves < 4) 0.3 else 1.0
+                        show("f2-adjust-${moves.toString().padStart(2, '0')}", s, f)
+                        // Small turns of the bolts, as by hand.
+                        val k = if (moves < 12) 0.3 else 1.0
                         sim.adjust(g.altArcmin!! * k, g.azArcmin!! * k); moves++
                     }
                 }
