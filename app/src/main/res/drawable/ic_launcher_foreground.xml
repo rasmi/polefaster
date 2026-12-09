@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A pole marker: a ring with a crosshair, and one bright star near it. -->
+<!-- A compass-rose star, each point lit on one side and shaded on the other. It sits inside the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FF3B2A" android:strokeWidth="3.5" android:fillColor="#00000000"
-        android:pathData="M54,36a18,18 0,1 1,0 36a18,18 0,1 1,0 -36z" />
-    <path android:strokeColor="#FF3B2A" android:strokeWidth="3.5" android:strokeLineCap="round"
-        android:pathData="M54,26L54,42M54,66L54,82M26,54L42,54M66,54L82,54" />
-    <path android:fillColor="#FFD9D2"
-        android:pathData="M63,41l1.6,4.2 4.4,0.2 -3.5,2.7 1.2,4.3 -3.7,-2.5 -3.7,2.5 1.2,-4.3 -3.5,-2.7 4.4,-0.2z" />
+    <path android:fillColor="#FFB39A63" android:pathData="M54.00,54.00 L64.39,43.61 L61.11,51.05 Z" />
+    <path android:fillColor="#FF8A7548" android:pathData="M54.00,54.00 L56.95,46.89 L64.39,43.61 Z" />
+    <path android:fillColor="#FFB39A63" android:pathData="M54.00,54.00 L64.39,64.39 L56.95,61.11 Z" />
+    <path android:fillColor="#FF8A7548" android:pathData="M54.00,54.00 L61.11,56.95 L64.39,64.39 Z" />
+    <path android:fillColor="#FFB39A63" android:pathData="M54.00,54.00 L43.61,64.39 L46.89,56.95 Z" />
+    <path android:fillColor="#FF8A7548" android:pathData="M54.00,54.00 L51.05,61.11 L43.61,64.39 Z" />
+    <path android:fillColor="#FFB39A63" android:pathData="M54.00,54.00 L43.61,43.61 L51.05,46.89 Z" />
+    <path android:fillColor="#FF8A7548" android:pathData="M54.00,54.00 L46.89,51.05 L43.61,43.61 Z" />
+    <path android:fillColor="#FFD2AE62" android:pathData="M56.95,46.89 L61.11,51.05 L61.11,56.95 L56.95,61.11 L51.05,61.11 L46.89,56.95 L46.89,51.05 L51.05,46.89 Z" />
+    <path android:fillColor="#FFF6E7BD" android:pathData="M54.00,54.00 L54.00,26.00 L56.95,46.89 Z" />
+    <path android:fillColor="#FFD2AE62" android:pathData="M54.00,54.00 L51.05,46.89 L54.00,26.00 Z" />
+    <path android:fillColor="#FFF6E7BD" android:pathData="M54.00,54.00 L82.00,54.00 L61.11,56.95 Z" />
+    <path android:fillColor="#FFD2AE62" android:pathData="M54.00,54.00 L61.11,51.05 L82.00,54.00 Z" />
+    <path android:fillColor="#FFF6E7BD" android:pathData="M54.00,54.00 L54.00,82.00 L51.05,61.11 Z" />
+    <path android:fillColor="#FFD2AE62" android:pathData="M54.00,54.00 L56.95,61.11 L54.00,82.00 Z" />
+    <path android:fillColor="#FFF6E7BD" android:pathData="M54.00,54.00 L26.00,54.00 L46.89,51.05 Z" />
+    <path android:fillColor="#FFD2AE62" android:pathData="M54.00,54.00 L46.89,56.95 L26.00,54.00 Z" />
 </vector>
