@@ -4,32 +4,59 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
+import android.os.SystemClock
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
-/** One location fix from Android's own LocationManager (no Google Play Services). */
+/** Location fixes from Android's own LocationManager (no Google Play Services). */
 class LocationHelper(context: Context) {
     private val app = context.applicationContext
     private val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
-    fun hasPermission() = app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun granted(p: String) = app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    fun hasPermission() = granted(Manifest.permission.ACCESS_COARSE_LOCATION) || granted(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /**
+     * One current fix, or null if none came (GPS off, no signal yet). A last-known position is
+     * used only if it is a couple of minutes old at most: an older one may be from somewhere else.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun fix(): Place? {
+        if (!hasPermission()) return null
+        val providers = buildList {
+            // GPS works with no network, so prefer it when allowed.
+            if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }.filter { p -> try { lm.isProviderEnabled(p) } catch (_: Exception) { false } }
+        providers.firstNotNullOfOrNull { p ->
+            try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }?.takeIf { ageMs(it) < RECENT_MS }
+        }?.let { return it.toPlace() }
+        for (p in providers) current(p)?.let { return it.toPlace() }
+        return null
+    }
 
     @SuppressLint("MissingPermission")
-    fun request(onFix: (Place) -> Unit) {
-        if (!hasPermission()) return
-        val providers = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        // A recent last-known fix is plenty: a few kilometres changes nothing here.
-        providers.firstNotNullOfOrNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }?.let {
-            onFix(Place(it.latitude, it.longitude, true))
-        }
-        val p = providers.firstOrNull() ?: return
+    private suspend fun current(provider: String): Location? = suspendCancellableCoroutine { cont ->
+        val cancel = CancellationSignal()
+        cont.invokeOnCancellation { cancel.cancel() }
         try {
-            lm.getCurrentLocation(p, CancellationSignal(), app.mainExecutor) { loc ->
-                if (loc != null) onFix(Place(loc.latitude, loc.longitude, true))
-            }
+            // Android gives up and returns null on its own after about 30 s without a fix.
+            lm.getCurrentLocation(provider, cancel, app.mainExecutor) { loc -> if (cont.isActive) cont.resume(loc) }
         } catch (_: Exception) {
-            // The provider went away; the last fix (or manual entry) still works.
+            if (cont.isActive) cont.resume(null)
         }
+    }
+
+    private fun ageMs(l: Location) = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+
+    private fun Location.toPlace() = Place(latitude, longitude, true)
+
+    private companion object {
+        const val RECENT_MS = 2 * 60_000L
     }
 }

@@ -14,12 +14,9 @@ data class AppSettings(
     val sound: Boolean = false,
     val redNight: Boolean = true,
     val dimScreen: Boolean = true,
-    /** Manual location, used when there is no GPS fix. */
+    /** Manual location, which overrides GPS. */
     val manualLat: Double? = null,
     val manualLon: Double? = null,
-    /** Last GPS fix, so the app works offline on the next night. */
-    val lastLat: Double? = null,
-    val lastLon: Double? = null,
     val savedAxis: AxisCalibration? = null,
     val guideSeen: Boolean = false,
 )
@@ -43,7 +40,6 @@ class SettingsStore(context: Context) {
             redNight = getBoolean("redNight", true),
             dimScreen = getBoolean("dimScreen", true),
             manualLat = dbl("manualLat"), manualLon = dbl("manualLon"),
-            lastLat = dbl("lastLat"), lastLon = dbl("lastLon"),
             savedAxis = axis,
             guideSeen = getBoolean("guideSeen", false),
         )
@@ -62,7 +58,6 @@ class SettingsStore(context: Context) {
             putBoolean("dimScreen", s.dimScreen)
             fun d(k: String, v: Double?) { if (v == null) remove(k) else putString(k, v.toString()) }
             d("manualLat", s.manualLat); d("manualLon", s.manualLon)
-            d("lastLat", s.lastLat); d("lastLon", s.lastLon)
             val a = s.savedAxis
             d("axisX", a?.x); d("axisY", a?.y); d("axisScale", a?.scaleArcsec)
             putInt("axisParity", a?.parity ?: 1)
@@ -76,7 +71,5 @@ data class Place(val lat: Double, val lon: Double, val fromGps: Boolean)
 
 fun AppSettings.place(gps: Place?): Place? = when {
     manualLat != null && manualLon != null -> Place(manualLat, manualLon, false)
-    gps != null -> gps
-    lastLat != null && lastLon != null -> Place(lastLat, lastLon, true)
-    else -> null
+    else -> gps
 }

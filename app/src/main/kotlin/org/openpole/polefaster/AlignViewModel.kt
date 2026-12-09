@@ -1,5 +1,7 @@
 package org.openpole.polefaster
 
+import android.os.SystemClock
+
 import android.app.Application
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
@@ -80,6 +82,8 @@ data class UiState(
     val savedSession: File? = null,
 )
 
+/** A fix older than this may be from somewhere else. */
+private const val LOCATION_MAX_AGE_MS = 30 * 60_000L
 private const val AE_START_MS = 1000
 private const val AE_START_GAIN = 50
 
@@ -126,12 +130,31 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         savedAxis = if (s.kind == SourceKind.CAMERA) s.settings.savedAxis else null,
     )
 
+    private var gpsTimeMs = 0L
+    private var locationJob: Job? = null
+
+    /**
+     * Gets a fresh fix, retrying until one arrives while the app is open. A fix older than
+     * [LOCATION_MAX_AGE_MS] is dropped first, so a position from somewhere else is never used.
+     */
     fun refreshLocation() {
-        location.request { p ->
-            gps = p
-            updateSettings { it.copy(lastLat = p.lat, lastLon = p.lon) }
-            _ui.update { it.copy(gpsFix = true) }
+        if (gps != null && SystemClock.elapsedRealtime() - gpsTimeMs > LOCATION_MAX_AGE_MS) setGps(null)
+        if (locationJob?.isActive == true || !location.hasPermission()) return
+        locationJob = viewModelScope.launch {
+            var fresh = false
+            while (!fresh) {
+                val p = location.fix()
+                if (p != null) { setGps(p); fresh = true } else delay(15_000)
+                if (!started) break
+            }
         }
+    }
+
+    private fun setGps(p: Place?) {
+        gps = p
+        gpsTimeMs = SystemClock.elapsedRealtime()
+        updateSettings { it }
+        _ui.update { it.copy(gpsFix = p != null) }
     }
 
     fun hasLocationPermission() = location.hasPermission()

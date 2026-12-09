@@ -96,8 +96,7 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
                 when {
                     manual -> "Set by hand"
                     place == null -> "Waiting for GPS"
-                    s.gpsFix -> "From GPS"
-                    else -> "Last GPS fix"
+                    else -> "From GPS"
                 },
                 style = MaterialTheme.typography.bodyMedium, color = p.dim,
             )
