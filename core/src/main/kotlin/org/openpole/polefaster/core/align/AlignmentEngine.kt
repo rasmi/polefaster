@@ -95,6 +95,8 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
 
     private var lastGuidance: Guidance? = null
     private var lastGuidanceTime = 0L
+    /** The guidance last reported, held while each new solve is within the noise of it. */
+    private var shown: Guidance? = null
     private var holdCount = 0
     private var result: AlignmentResult? = null
 
@@ -125,7 +127,7 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
 
     /** Go back to adjusting after reaching the target. */
     private fun resetAxisSearch() { axisRef = null; axisRefSolution = null; pendingAxis = null }
-    private fun resetHold() { holdCount = 0; lastGuidance = null }
+    private fun resetHold() { holdCount = 0; lastGuidance = null; shown = null }
 
     private fun solverFor(n: Boolean, timeMs: Long, w: Int, h: Int): PlateSolver {
         val day = timeMs / 86_400_000L
@@ -219,10 +221,26 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
         return Snapshot(
             phase = phase, frame = frame, detection = det, solution = sol, north = north, problem = problem,
             polePx = poleTarget, axisPx = a?.let { doubleArrayOf(it.x, it.y) },
-            guidance = guidance, guidanceSteady = steady, axisStage = axisStage, rotationDeg = rotation,
+            guidance = guidance?.let { steadied(it, sol!!.scaleArcsec) }, guidanceSteady = steady, axisStage = axisStage, rotationDeg = rotation,
             holdProgress = hold, labels = sol?.let { labels(it, frame) } ?: emptyList(), result = result,
             usingSavedAxis = usingSaved, solveMs = solveMs,
         )
+    }
+
+    /**
+     * The guidance to report: the last one reported while this solve is within the noise of it,
+     * so on a still mount the arrows and numbers hold still instead of shifting with each solve.
+     * (The hold and the result go by each solve as it is.)
+     */
+    private fun steadied(g: Guidance, scaleArcsec: Double): Guidance {
+        val s = shown
+        val near = s != null && s.axisX == g.axisX && s.axisY == g.axisY && (s.altArcmin == null) == (g.altArcmin == null) &&
+            hypot(g.targetX - s.targetX, g.targetY - s.targetY) * scaleArcsec / 60 < NOISE_ARCMIN &&
+            abs((g.altArcmin ?: 0.0) - (s.altArcmin ?: 0.0)) < NOISE_ARCMIN &&
+            abs((g.azArcmin ?: 0.0) - (s.azArcmin ?: 0.0)) < NOISE_ARCMIN
+        if (near) return s!!
+        shown = g
+        return g
     }
 
     private fun zenith(timeMs: Long) = config.latDeg?.let { lat ->
@@ -315,6 +333,9 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
         return out
     }
 }
+
+/** Solves closer than this to the guidance shown are taken as noise, arcminutes (the last digit shown). */
+private const val NOISE_ARCMIN = 0.1
 
 /** Once aligned, the error must grow this much past the threshold to go back to adjusting, so noise near it doesn't flick between the two. */
 private const val LEAVE_FACTOR = 1.25

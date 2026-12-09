@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -74,8 +75,12 @@ private class HeldFrame {
     /** Where the axis was (from the pole, image pixels) when it last moved, and how many times it has. */
     var axisAt = Offset.Zero
     var moves = 0
+    /** The axis has finished gliding to where it moved, so the view may zoom out to keep it. */
+    val arrived = mutableStateOf(true)
     /** The axis has stayed put long enough to zoom in. */
     val settled = mutableStateOf(false)
+    /** The last step in zoom was in on the axis (which goes slowly). */
+    var zoomingIn = false
     /** Counts double-taps; each one frames afresh. */
     val refits = mutableIntStateOf(0)
     var seen = 0
@@ -150,6 +155,17 @@ fun LiveView(
     fun viewCenter() = Offset(canvasSize.width / 2f, insetTop + visibleH() / 2f)
     val scaleArcsec = (snap?.solution?.scaleArcsec ?: 30.0).toFloat()
     val held = remember { HeldFrame() }
+    // The pole's and the axis's names help at first; once a turn has moved the axis, they fade
+    // away for good (until the next time round).
+    val names = remember { floatArrayOf(Float.NaN, Float.NaN, 0f) }
+    if (manual?.stage == ManualStage.ADJUST || snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE) {
+        if (axisPx != null && tgtX != null && tgtY != null) {
+            val dx = axisPx[0].toFloat() - tgtX; val dy = axisPx[1].toFloat() - tgtY
+            if (names[0].isNaN()) { names[0] = dx; names[1] = dy }
+            else if (hypot(dx - names[0], dy - names[1]) * scaleArcsec / 60f > NAMES_GO_ARCMIN) names[2] = 1f
+        }
+    } else { names[0] = Float.NaN; names[1] = Float.NaN; names[2] = 0f }
+    val namesAlpha by animateFloatAsState(1f - names[2], tween(1200), label = "names")
     // A double-tap frames afresh.
     val refit = held.refits.intValue
     if (refit != held.seen) { held.seen = refit; held.on = false }
@@ -162,8 +178,9 @@ fun LiveView(
         val pole = Offset(tgtX, tgtY)
         val b = baseScale(); val c = viewCenter()
         val unit = min(canvasSize.width, canvasSize.height) / 100f
-        // Room from the pole to the edges of the free space, less a margin for markers and labels.
-        val roomX = canvasSize.width / 2f - 14f * unit; val roomY = visibleH() / 2f - 12f * unit
+        // Room from the pole to the edges of the free space, less a margin for the axis's ring. The
+        // framing goes by the markers alone: the labels find room around them, not the other way.
+        val roomX = canvasSize.width / 2f - 8f * unit; val roomY = visibleH() / 2f - 8f * unit
         // What must stay in view: while adjusting, the axis and the corner of the two arrows;
         // before, the named stars near the pole.
         val pts = if (adjusting && axisPx != null) {
@@ -186,7 +203,7 @@ fun LiveView(
             // The farthest point most of the way out, and never closer than a few times the
             // threshold from the pole to the edge, so the last arcminutes stay big.
             val thresholdPx = state.settings.thresholdArcmin.toFloat() * 60f / scaleArcsec
-            min(fits * 0.8f, min(roomX, roomY) / (MIN_FRAME_THRESHOLDS * thresholdPx * b))
+            min(fits * FILL, min(roomX, roomY) / (MIN_FRAME_THRESHOLDS * thresholdPx * b))
         } else {
             // Zoomed in just enough (up to 2×) that the stars fill the screen down to the card.
             val px = tgtX.coerceIn(1f, iw - 1f); val py = tgtY.coerceIn(1f, ih - 1f)
@@ -194,29 +211,40 @@ fun LiveView(
             need.coerceIn(1f, MAX_FILL_ZOOM)
         }
         val target = min(want, fits).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
-        // The zoom holds while the gap changes, so the axis is seen moving. It zooms out as soon
-        // as something would leave the view, and in by a step once the gap has shrunk by a third.
+        // The zoom holds while the gap changes, so the axis is seen moving. Once the axis has glided
+        // to where it moved, the view zooms out if it would leave the screen; it zooms in by a step,
+        // once the gap has shrunk by a third, only after the axis has stayed put for a while.
         // A move counts once the axis has shifted a little on screen, not with each frame's noise.
         val axisNow = if (axisPx != null) Offset(axisPx[0].toFloat(), axisPx[1].toFloat()) - pole else Offset.Zero
-        if ((axisNow - held.axisAt).getDistance() * b * held.zoom > 2f * unit) { held.axisAt = axisNow; held.moves++ }
+        if ((axisNow - held.axisAt).getDistance() * b * held.zoom > 2f * unit) {
+            held.axisAt = axisNow; held.moves++
+            held.arrived.value = false; held.settled.value = false
+        }
         if (!held.on || held.adjusting != adjusting) {
             held.on = true; held.adjusting = adjusting; held.zoom = target
-        } else if (held.zoom > fits * 1.001f || (!adjusting && target > held.zoom)) {
-            held.zoom = target
+        } else if ((held.zoom > fits * 1.001f && (!adjusting || held.arrived.value)) || (!adjusting && target > held.zoom)) {
+            held.zoomingIn = false; held.zoom = target
         } else if (target > held.zoom * ZOOM_IN_STEP && (!adjusting || held.settled.value)) {
-            // Zooming in waits until the axis has stopped moving, so the move itself is seen.
-            held.zoom = target
+            // Zooming in waits until the axis has landed, so the move itself is seen, then eases in slowly.
+            held.zoomingIn = adjusting; held.zoom = target
         }
         floatArrayOf(tgtX, tgtY, held.zoom)
     }
-    // The axis has settled once it hasn't moved for a while (longer than a frame takes to come).
+    // After a move the axis glides into place, then settles once it has stayed put a moment.
     LaunchedEffect(held.moves, adjusting) {
-        held.settled.value = false
-        delay(max(SETTLE_MS, 2L * state.exposureMs))
+        held.arrived.value = false; held.settled.value = false
+        delay(GLIDE_MS)
+        held.arrived.value = true
+        delay(SETTLE_MS - GLIDE_MS)
         held.settled.value = true
     }
-    // Slow, so a step in zoom glides gently rather than jumps.
-    val autoZoom by animateFloatAsState(autoFrame?.get(2) ?: 1f, spring(stiffness = if (adjusting) Spring.StiffnessVeryLow else Spring.StiffnessLow), label = "autoZoom")
+    // A step in zoom glides rather than jumps; zooming in on the axis is slow and soft, so it
+    // reads as the view drifting closer, not as a jump.
+    val autoZoom by animateFloatAsState(
+        autoFrame?.get(2) ?: 1f,
+        spring(stiffness = if (held.zoomingIn) ZOOM_IN_STIFFNESS else Spring.StiffnessLow),
+        label = "autoZoom",
+    )
     val autoOn = transform.auto && autoFrame != null
     // Eases from a hand-set view back to the automatic one (and lets go of it at once on a touch).
     val blend by animateFloatAsState(if (autoOn) 1f else 0f, if (autoOn) spring(stiffness = Spring.StiffnessMediumLow) else snap(), label = "blend")
@@ -395,8 +423,8 @@ fun LiveView(
             placer.circle(pole, crossR + unit)
             placer.segment(pole - right * crossR * 1.7f, pole + right * crossR * 1.7f, unit)
             placer.segment(pole - down * crossR * 1.7f, pole + down * crossR * 1.7f, unit)
-            if (!within) labels += 1 to {
-                val label = text.measure(if (snap?.north == false) "South pole" else "Pole", labelStyle.copy(color = tColor), softWrap = false)
+            if (!within && namesAlpha > 0.01f) labels += 1 to {
+                val label = text.measure(if (snap?.north == false) "South pole" else "Pole", labelStyle.copy(color = tColor.copy(alpha = namesAlpha)), softWrap = false)
                 // Past the pole, on the far side from the axis first, then anywhere else around it.
                 val away = axisO?.takeIf { adjusting }?.let { pole - it }
                 val side = if ((away?.x ?: 1f) >= 0f) 1f else -1f
@@ -414,8 +442,8 @@ fun LiveView(
             ink.dot(if (within) p.good else p.sky, if (adjusting) unit * 1.2f else axisR * 0.5f, axisO)
             ink.ring(if (within) p.good else p.sky, axisR, axisO, if (adjusting) unit * 0.55f else unit * 0.35f)
             placer.circle(axisO, axisR + unit)
-            if (!within) labels += 2 to {
-                val label = text.measure("Axis", labelStyle, softWrap = false)
+            if (!within && namesAlpha > 0.01f) labels += 2 to {
+                val label = text.measure("Axis", labelStyle.copy(color = p.sky.copy(alpha = namesAlpha)), softWrap = false)
                 // Behind the axis (away from the pole) first, then a little further out. When the
                 // axis is in among the pole and the arrows with no room left, it goes unnamed.
                 val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
@@ -477,10 +505,18 @@ private const val MAX_FILL_ZOOM = 2f
 private const val MAX_AUTO_ZOOM = 80f
 /** Named stars this close to the pole are kept in view with it before adjusting. */
 private const val NEAR_POLE_DEG = 1.5f
+/** While adjusting, the view zooms so the farthest marker is this far out to the edge of the room. */
+private const val FILL = 0.9f
 /** The view zooms in once it could zoom this much closer. */
-private const val ZOOM_IN_STEP = 1.5f
-/** How long the axis must stay put before the view zooms in on it. */
-private const val SETTLE_MS = 2000L
+private const val ZOOM_IN_STEP = 1.2f
+/** Once the axis has moved this far from where adjusting began, arcminutes, the pole's and axis's names fade. */
+private const val NAMES_GO_ARCMIN = 0.5f
+/** How long the axis takes to glide to where it moved. */
+private const val GLIDE_MS = 500L
+/** How long after a move the view may zoom in on the axis (once it has glided into place). */
+private const val SETTLE_MS = 800L
+/** How stiff the zoom in on the axis is: low, so it starts gently and takes a couple of seconds. */
+private const val ZOOM_IN_STIFFNESS = 6f
 /** The closest auto zoom still shows this many thresholds from the pole to the nearer edge. */
 private const val MIN_FRAME_THRESHOLDS = 4f
 
@@ -516,12 +552,19 @@ private fun DrawScope.boltArrows(
         placer.segment(from, to, unit * 1.2f)
         placer.circle(to - dir * (h * 0.5f), h * 0.6f)
         labels += 0 to {
-            val layout = text.measure("$label ${formatArcmin(amount)}", style, softWrap = false)
             // Just beside its leg, on the side away from the other leg if there's room, sliding
             // along the leg to stay on screen and clear of the rest. Only the last leg's label may
-            // slide past its point (past the pole), so the first's never reads as the second's.
+            // slide past its point (past the pole), so the first's never reads as the second's; the
+            // first's goes on its line just before the axis instead. Smaller only if nothing is clear.
             val away = if (((from + to) / 2f - (axis + pole) / 2f).let { it.x * n.x + it.y * n.y } >= 0) n else -n
-            ink.text(layout, placer.along(label, layout.size, from, to, listOf(away, -away), unit * 1.5f, pastPoint = to == pole))
+            val sides = listOf(away, -away)
+            val last = to == pole
+            val words = "$label ${formatArcmin(amount)}"
+            val big = text.measure(words, style, softWrap = false)
+            placer.alongIfClear(label, big.size, from, to, sides, unit * 1.5f, last, !last)?.let { ink.text(big, it) }
+                ?: text.measure(words, style.copy(fontSize = LABEL_SIZE), softWrap = false).let { small ->
+                    ink.text(small, placer.along(label, small.size, from, to, sides, unit * 1.5f, last, !last))
+                }
         }
         return true
     }

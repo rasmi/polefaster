@@ -63,25 +63,48 @@ class Placer(
      * The top-left of the label [key] of the arrow from [from] to [to]: [gap] beside the arrow, on
      * the first of [sides] (unit normals to it) that has room, and as near the arrow's middle as is
      * clear. As the arrow moves, the label slides along it (past its start, and past its point if
-     * [pastPoint]) to stay in the band and clear of the rest. It only moves to the far side of
-     * something in its way once that side is much nearer the middle, so it doesn't flick between
-     * the two.
+     * [pastPoint]) to stay in the band and clear of the rest. With [ahead], a label that can't sit
+     * beside the arrow goes on the arrow's line just before its start, reading into it, rather than
+     * off to one side of it. It only moves to the far side of something in its way once that side
+     * is much nearer the middle, so it doesn't flick between the two.
      */
-    fun along(key: String, box: IntSize, from: Offset, to: Offset, sides: List<Offset>, gap: Float, pastPoint: Boolean = true): Offset {
+    fun along(key: String, box: IntSize, from: Offset, to: Offset, sides: List<Offset>, gap: Float, pastPoint: Boolean = true, ahead: Boolean = false): Offset =
+        along(key, box, from, to, sides, gap, pastPoint, ahead, optional = false)!!
+
+    /** As [along], but null (and nothing taken) when there is no clear spot. */
+    fun alongIfClear(key: String, box: IntSize, from: Offset, to: Offset, sides: List<Offset>, gap: Float, pastPoint: Boolean = true, ahead: Boolean = false): Offset? =
+        along(key, box, from, to, sides, gap, pastPoint, ahead, optional = true)
+
+    private fun along(
+        key: String, box: IntSize, from: Offset, to: Offset, sides: List<Offset>, gap: Float,
+        pastPoint: Boolean, ahead: Boolean, optional: Boolean,
+    ): Offset? {
         val len = (to - from).getDistance()
         val dir = if (len > 0f) (to - from) / len else Offset(1f, 0f)
         val mid = len / 2f
+        // How far the label reaches along the arrow from its centre.
+        val reach = abs(dir.x) * box.width / 2 + abs(dir.y) * box.height / 2
+        // Side 0 and 1 are beside the arrow; side 2 is on its line, before its start.
         class Run(val side: Int, val base: Offset, val lo: Float, val hi: Float) {
             val at = mid.coerceIn(lo, hi)
             val off = abs(at - mid)
-            // The other side only when it is a label's width nearer the middle.
-            val score = off + side * box.width
+            // The other side only when it is a label's width nearer the middle; with [ahead], the
+            // line before the start rather than off to one side of it.
+            val score = off + when {
+                side == 2 -> box.width.toFloat()
+                ahead && at < 0f -> 2f * box.width + side * box.width
+                else -> side * box.width.toFloat()
+            }
         }
         val runs = mutableListOf<Run>()
-        sides.forEachIndexed { k, n ->
+        val lines = sides.map { n -> from + n * (gap + abs(n.x) * box.width / 2 + abs(n.y) * box.height / 2) } +
+            (if (ahead) listOf(from) else emptyList())
+        // Before the start, the label is centred on the arrow's line as far as the screen allows,
+        // pushed in from the edge (not across to one side of the line) when the arrow is near it.
+        fun rectFor(k: Int, s: Float) = rectAt(lines[k] + dir * s, box).let { if (k == sides.size) inside(it) else it }
+        lines.forEachIndexed { k, base ->
             // The line the label's centre slides along, and where on it the label is on screen.
-            val base = from + n * (gap + abs(n.x) * box.width / 2 + abs(n.y) * box.height / 2)
-            fun ok(s: Float) = rectAt(base + dir * s, box).let { fits(it) && cost(it) == 0f }
+            fun ok(s: Float) = rectFor(k, s).let { fits(it) && cost(it) == 0f }
             // The exact end of a clear stretch, between a clear and a blocked spot.
             fun edge(clear: Float, blocked: Float): Float {
                 var c = clear; var b = blocked
@@ -94,7 +117,7 @@ class Placer(
                 else { val t1 = (lo - p) / d; val t2 = (hi - p) / d; a = max(a, min(t1, t2)); b = min(b, max(t1, t2)) }
             }
             clip(base.x, dir.x, 0f, width); clip(base.y, dir.y, top, bottom)
-            if (!pastPoint) b = min(b, len - abs(dir.x) * box.width / 2 - abs(dir.y) * box.height / 2)
+            if (k == sides.size) b = min(b, -reach - gap) else if (!pastPoint) b = min(b, len - reach)
             val step = pad / 2f
             var lo = Float.NaN; var last = Float.NaN
             var s = a + step / 2f
@@ -106,16 +129,15 @@ class Placer(
             if (!lo.isNaN()) runs += Run(k, base, lo, last)
         }
         val best = runs.minByOrNull { it.score }
-            ?: return place(key, box, sides.flatMap { n -> listOf(0.5f, 0.25f, 0.75f, 0f, 1f).map { t -> centre(from + (to - from) * t, n, gap, box) } }, to)
-        // The stretch it was on last time, side and all, unless another is much nearer the middle.
+            ?: return if (optional) null else place(key, box, sides.flatMap { n -> listOf(0.5f, 0.25f, 0.75f, 0f, 1f).map { t -> centre(from + (to - from) * t, n, gap, box) } }, to)
+        // The stretch it was on last time, side and all, unless another is much better.
         val kept = memory[key]?.let { prev ->
             val p = to + prev
-            runs.minBy { r -> (r.base + dir * ((p - r.base).let { it.x * dir.x + it.y * dir.y }).coerceIn(r.lo, r.hi) - p).getDistance() }
+            runs.minBy { r -> (rectFor(r.side, ((p - r.base).let { it.x * dir.x + it.y * dir.y }).coerceIn(r.lo, r.hi)).center - p).getDistance() }
         }
-        val run = if (kept != null && kept.off <= best.off + 4f * pad) kept else best
-        val c = run.base + dir * run.at
-        memory[key] = c - to
-        val r = rectAt(c, box)
+        val run = if (kept != null && kept.score <= best.score + 4f * pad + if (kept.side != best.side) box.width else 0) kept else best
+        val r = rectFor(run.side, run.at)
+        memory[key] = r.center - to
         rects += r.inflate(pad / 2)
         return r.topLeft
     }

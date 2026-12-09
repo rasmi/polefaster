@@ -16,6 +16,7 @@ import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.solve.PlateSolver
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,6 +122,30 @@ class SessionTest {
         }
         assertTrue(bumped, "never aligned: ${phases.distinct()}")
         assertEquals(Phase.ADJUST, phases.last(), "stayed aligned after the bump")
+    }
+
+    @Test
+    fun guidanceHoldsStillOnAStillMountAndFollowsATurn() {
+        val c = SimConfig(latDeg = -33.9, lonDeg = 151.2)
+        val sim = SkySimulator(cat, c)
+        val engine = AlignmentEngine(cat, EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg))
+        var t = start
+        var rotated = 0
+        var s = engine.process(sim.render(t, 1_000_000))
+        while (!(s.phase == Phase.ADJUST && s.guidanceSteady) && t < start + 120_000) {
+            t += 1500; s = engine.process(sim.render(t, 1_000_000))
+            if (s.phase == Phase.AXIS && s.solution != null && rotated < 2) { sim.rotateRa(30.0); rotated++ }
+        }
+        // Close to the pole, where the last digit shows each solve's noise: a short exposure, many frames.
+        val g0 = s.guidance!!
+        sim.adjust(g0.altArcmin!! * 0.97, g0.azArcmin!! * 0.97)
+        val shown = (0 until 20).map { t += 530; engine.process(sim.render(t, 400_000)).guidance!! }.drop(1)
+        assertEquals(1, shown.distinct().size, "the same guidance every frame")
+        // A small turn of a bolt shows at once.
+        sim.adjust(0.0, 0.5)
+        t += 530
+        val after = engine.process(sim.render(t, 400_000)).guidance!!
+        assertTrue(abs(after.azArcmin!! - shown.last().azArcmin!! + 0.5) < 0.1, "az ${shown.last().azArcmin} to ${after.azArcmin}")
     }
 
     @Test

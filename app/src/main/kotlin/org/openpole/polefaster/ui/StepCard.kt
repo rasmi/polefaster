@@ -278,20 +278,23 @@ private fun ManualBody(s: UiState, a: StepActions) {
 @Composable
 private fun SimControls(s: UiState, a: StepActions) {
     val p = LocalPalette.current
-    val err = s.manual?.guidance?.totalArcmin ?: s.snapshot?.guidance?.totalArcmin ?: 30.0
-    val step = (err * 0.4).coerceIn(0.5, 20.0)
+    // Each bolt turns by a share of its own part of the error, so a turn never wildly overshoots.
+    val g = s.manual?.guidance ?: s.snapshot?.guidance
+    val err = g?.totalArcmin ?: 30.0
+    fun step(part: Double?) = ((part?.let { abs(it) } ?: err) * 0.4).coerceIn(0.5, 20.0)
+    val altStep = step(g?.altArcmin); val azStep = step(g?.azArcmin)
     Column(Modifier.padding(top = 14.dp)) {
         // Wraps only on a very narrow screen.
         FlowRow(verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SimKey("Rotate RA 30°", { a.simRotate(30.0) }) { c -> rotateGlyph(c) }
             Spacer(Modifier.width(14.dp))
             Text("Alt", style = MaterialTheme.typography.titleMedium, color = p.sky, modifier = Modifier.padding(end = 2.dp))
-            SimKey("Alt up", { a.simBolts(step, 0.0) }) { c -> triangle(c, 0f) }
-            SimKey("Alt down", { a.simBolts(-step, 0.0) }) { c -> triangle(c, 180f) }
+            SimKey("Alt up", { a.simBolts(altStep, 0.0) }) { c -> triangle(c, 0f) }
+            SimKey("Alt down", { a.simBolts(-altStep, 0.0) }) { c -> triangle(c, 180f) }
             Spacer(Modifier.width(14.dp))
             Text("Az", style = MaterialTheme.typography.titleMedium, color = p.sky, modifier = Modifier.padding(end = 2.dp))
-            SimKey("Az left", { a.simBolts(0.0, -step) }) { c -> triangle(c, 270f) }
-            SimKey("Az right", { a.simBolts(0.0, step) }) { c -> triangle(c, 90f) }
+            SimKey("Az left", { a.simBolts(0.0, -azStep) }) { c -> triangle(c, 270f) }
+            SimKey("Az right", { a.simBolts(0.0, azStep) }) { c -> triangle(c, 90f) }
         }
         Text("Simulated mount", style = MaterialTheme.typography.labelMedium, color = p.sky.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
     }
