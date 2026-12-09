@@ -65,9 +65,11 @@ sessions into `app/build/screenshots`.
 
 ## Testing without a camera
 
-Settings → *Try a simulated sky* runs the whole flow on a simulated, badly
-aligned mount, with buttons to rotate RA and turn the bolts. Settings →
-*Save session* writes the recent frames and log to a file you can share.
+Shake the phone to open the testing tools. *Try a simulated sky* runs the
+whole flow on a simulated, badly aligned mount, with buttons to rotate RA and
+turn the bolts (it is also offered when no PoleMaster is plugged in, and
+plugging one in goes back to the camera). *Save session* writes the recent
+frames and log to a file you can share.
 The core tests run whole
 simulated sessions in both hemispheres and check the final error against the
 simulator's ground truth.

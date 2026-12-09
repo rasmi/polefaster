@@ -4,6 +4,7 @@ import android.Manifest
 import android.net.Uri
 import android.provider.Settings
 import android.content.Intent
+import android.hardware.SensorManager
 import android.hardware.usb.UsbManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -24,6 +25,8 @@ import org.openpole.polefaster.ui.PoleFasterTheme
 import org.openpole.polefaster.ui.SettingsActions
 import org.openpole.polefaster.ui.SettingsSheet
 import org.openpole.polefaster.ui.StepActions
+import org.openpole.polefaster.ui.TestingActions
+import org.openpole.polefaster.ui.TestingSheet
 
 class MainActivity : ComponentActivity() {
     private val vm: AlignViewModel by viewModels()
@@ -59,11 +62,14 @@ class MainActivity : ComponentActivity() {
         val settings = SettingsActions(
             update = vm::updateSettings,
             useGps = ::askLocation,
-            useSimulator = { vm.useSimulator(); vm.showSettings(false) },
-            useCamera = { vm.useCamera(); vm.showSettings(false) },
-            saveSession = vm::saveSession,
             forgetAxis = vm::remeasureAxis,
             close = { vm.showSettings(false) },
+        )
+        val testing = TestingActions(
+            useSimulator = { vm.useSimulator(); vm.showTesting(false) },
+            useCamera = { vm.useCamera(); vm.showTesting(false) },
+            saveSession = vm::saveSession,
+            close = { vm.showTesting(false) },
         )
 
         setContent {
@@ -95,6 +101,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     )
                     if (s.showSettings) SettingsSheet(s, settings)
+                    if (s.showTesting) TestingSheet(s, testing)
                 }
             }
         }
@@ -118,6 +125,19 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.onStart()
+    }
+
+    // Shaking the phone opens the testing tools.
+    private val shake = ShakeDetector { vm.showTesting(true) }
+
+    override fun onResume() {
+        super.onResume()
+        shake.start(getSystemService(SensorManager::class.java))
+    }
+
+    override fun onPause() {
+        super.onPause()
+        shake.stop()
     }
 
     override fun onStop() {

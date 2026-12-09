@@ -5,8 +5,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -36,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.openpole.polefaster.AppSettings
-import org.openpole.polefaster.SourceKind
 import org.openpole.polefaster.UiState
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -44,16 +41,13 @@ import kotlin.math.roundToInt
 class SettingsActions(
     val update: ((AppSettings) -> AppSettings) -> Unit,
     val useGps: () -> Unit,
-    val useSimulator: () -> Unit,
-    val useCamera: () -> Unit,
-    val saveSession: () -> Unit,
     val forgetAxis: () -> Unit,
     val close: () -> Unit,
 )
 
 /** Everything optional lives here, out of the way. */
 @Suppress("DEPRECATION") // the value-based Slider is still the simplest fit here
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(s: UiState, a: SettingsActions) {
     val p = LocalPalette.current
@@ -102,13 +96,6 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             val valid = la != null && lo != null && la in -90.0..90.0 && lo in -180.0..180.0
             val edited = lat != fmt(place?.lat) || lon != fmt(place?.lon)
             if (edited) OutlinedButton({ a.update { it.copy(manualLat = la, manualLon = lo) } }, Modifier.padding(top = 8.dp), enabled = valid) { Text("Use these") }
-            Divider()
-            Header("Testing")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (s.kind == SourceKind.CAMERA) OutlinedButton(a.useSimulator) { Text("Try a simulated sky") }
-                else OutlinedButton(a.useCamera) { Text("Use the camera") }
-                OutlinedButton(a.saveSession, enabled = s.snapshot != null) { Text("Save session") }
-            }
             Spacer(Modifier.height(24.dp))
         }
     }

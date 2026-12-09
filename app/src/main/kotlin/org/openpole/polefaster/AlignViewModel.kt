@@ -78,6 +78,7 @@ data class UiState(
     val manual: ManualUi? = null,
     val showGuide: Boolean = false,
     val showSettings: Boolean = false,
+    val showTesting: Boolean = false,
     /** Seconds the sky has gone unsolved, for suggesting the manual mode. */
     val unsolvedSeconds: Int = 0,
     val savedSession: File? = null,
@@ -196,7 +197,11 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
     // Leaving the app stops listening for a location; coming back starts again if there is none.
     fun onStop() { started = false; source.stop(); locationJob?.cancel() }
 
-    fun onUsbIntent(intent: android.content.Intent) = camera.onUsbIntent(intent)
+    /** A PoleMaster plugged in: to the camera, from the simulated sky too. */
+    fun onUsbIntent(intent: android.content.Intent) {
+        if (_ui.value.kind != SourceKind.CAMERA) useCamera()
+        camera.onUsbIntent(intent)
+    }
 
     fun useCamera() = switchTo(camera, SourceKind.CAMERA)
 
@@ -393,6 +398,8 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showSettings(show: Boolean) = _ui.update { it.copy(showSettings = show) }
+
+    fun showTesting(show: Boolean) = _ui.update { it.copy(showTesting = show) }
 
     // ---- Haptics and sound ----
 

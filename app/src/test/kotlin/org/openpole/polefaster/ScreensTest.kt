@@ -20,6 +20,8 @@ import org.openpole.polefaster.ui.PoleFasterTheme
 import org.openpole.polefaster.ui.SettingsActions
 import org.openpole.polefaster.ui.SettingsSheet
 import org.openpole.polefaster.ui.StepActions
+import org.openpole.polefaster.ui.TestingActions
+import org.openpole.polefaster.ui.TestingSheet
 import org.openpole.polefaster.usb.SourceState
 import org.openpole.polefaster.SourceKind
 import org.robolectric.annotation.Config
@@ -85,6 +87,7 @@ class ScreensTest {
         shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
         shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
         shot("10-settings") { PoleFasterTheme(true) { settings(state(adjust.first, adjust.second)) } }
+        shot("11-testing") { PoleFasterTheme(true) { TestingSheet(state(adjust.first, adjust.second), TestingActions({}, {}, {}, {})) } }
         state(adjust.first, adjust.second, place = Place(-33.87, 151.21, false)).let { st ->
             val typed = st.copy(settings = st.settings.copy(manualLat = -33.87, manualLon = 151.21))
             shot("10b-settings-typed") { PoleFasterTheme(true) { settings(typed) } }
@@ -124,7 +127,7 @@ class ScreensTest {
         shot("9-unfolded-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
-    private val settingsNoop = SettingsActions({}, {}, {}, {}, {}, {}, {})
+    private val settingsNoop = SettingsActions({}, {}, {}, {})
     private val bar = BarActions({}, {}, {})
 
     @Composable
