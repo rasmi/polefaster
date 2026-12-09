@@ -1,5 +1,8 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.snap
+import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -54,8 +57,10 @@ import kotlin.math.min
 class ViewTransform {
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
-    /** While adjusting, frame the axis and pole automatically until the user zooms by hand. */
+    /** Frame the pole (and, while adjusting, the axis) automatically, except while the user zooms by hand. */
     var auto by mutableStateOf(true)
+    /** When the user last pinched or dragged; the view goes back to automatic a few seconds later. */
+    var touchedMs = 0L
     fun reset() { zoom = 1f; pan = Offset.Zero; auto = true }
 }
 
@@ -147,6 +152,18 @@ fun LiveView(
     val autoCx by animateFloatAsState(autoFrame?.get(2) ?: iw / 2, frameSpring, label = "autoCx")
     val autoCy by animateFloatAsState(autoFrame?.get(3) ?: ih / 2, frameSpring, label = "autoCy")
     val autoOn = transform.auto && autoFrame != null
+    // Eases from a hand-set view back to the automatic one (and lets go of it at once on a touch).
+    val blend by animateFloatAsState(if (autoOn) 1f else 0f, if (autoOn) spring(stiffness = Spring.StiffnessMediumLow) else snap(), label = "blend")
+    val autoFrameState = rememberUpdatedState(autoFrame != null)
+    /** Back to the automatic view: following the pole and axis, or the whole image before there is one. */
+    fun follow() { if (autoFrameState.value) transform.auto = true else transform.reset() }
+    LaunchedEffect(transform.auto) {
+        // A few seconds after the last pinch or drag.
+        while (!transform.auto) {
+            delay(500)
+            if (SystemClock.uptimeMillis() - transform.touchedMs > FOLLOW_AGAIN_MS) follow()
+        }
+    }
 
     val tapState = rememberUpdatedState(onTap)
     val moveState = rememberUpdatedState(onChartMove)
@@ -158,14 +175,27 @@ fun LiveView(
     fun minZoom(): Float = if (canvasSize.width == 0) 1f else min(canvasSize.width / iw, canvasSize.height / ih) / baseScale()
     fun visibleH(): Float = max(1f, canvasSize.height - insetTop - insetBottom)
     fun viewCenter() = Offset(canvasSize.width / 2f, insetTop + visibleH() / 2f)
-    fun zoomNow(): Float = if (!autoOn) transform.zoom else
-        // Leave room at the sides for the arrows' labels.
-        min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
+    fun autoZoom(): Float {
+        if (!adjusting) {
+            // Before adjusting the stars fill the screen, zoomed in just enough (if at all) that
+            // the pole can sit in the middle without uncovering the image's edge.
+            val c = viewCenter()
+            val px = autoCx.coerceIn(1f, iw - 1f); val py = autoCy.coerceIn(1f, ih - 1f)
+            val need = maxOf(c.x / px, (canvasSize.width - c.x) / (iw - px), c.y / py, (canvasSize.height - c.y) / (ih - py))
+            return (need / baseScale()).coerceIn(1f, MAX_FILL_ZOOM)
+        }
+        // While adjusting, the axis and pole fill the middle with room at the sides for the
+        // arrows' labels, zoomed out past the image if that is what it takes to show both.
+        return min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(minZoom() * 0.5f, MAX_AUTO_ZOOM)
+    }
+    fun zoomNow(): Float = if (autoFrame == null || blend == 0f) transform.zoom else transform.zoom + (autoZoom() - transform.zoom) * blend
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
-        val want = if (!autoOn) transform.pan else -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
-        // Turned, the sky past the image's edge is black like the sky itself: no need to clamp.
-        if (oriented) return want
+        val auto = -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
+        val want = if (autoFrame == null || blend == 0f) transform.pan else transform.pan + (auto - transform.pan) * blend
+        // Turned, the sky past the image's edge is black like the sky itself: no need to clamp. And
+        // while adjusting, the axis and pole stay in the middle even near the image's edge.
+        if (oriented || (adjusting && blend > 0f)) return want
         // Keep the image covering the screen: never pan past its edges (when it is big enough).
         val c = viewCenter()
         fun clamp(v: Float, center: Float, imageSize: Float, viewSize: Float): Float {
@@ -189,6 +219,7 @@ fun LiveView(
         return Offset(v.x + iw / 2, v.y + ih / 2)
     }
     val autoState = rememberUpdatedState(autoOn)
+    val followState = rememberUpdatedState(::follow)
     val zoomState = rememberUpdatedState(::zoomNow)
     val panState = rememberUpdatedState(::panNow)
     val toImageState = rememberUpdatedState(::toImage)
@@ -207,7 +238,8 @@ fun LiveView(
                             // Take over from the auto zoom where it is now.
                             transform.zoom = zoomState.value(); transform.pan = panState.value(); transform.auto = false
                         }
-                        val newZoom = (transform.zoom * zoomBy).coerceIn(minZoom(), MAX_ZOOM)
+                        transform.touchedMs = SystemClock.uptimeMillis()
+                        val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom(), transform.zoom), MAX_ZOOM)
                         val k = newZoom / transform.zoom
                         val c = viewCenter()
                         transform.pan = (transform.pan - (centroid - c)) * k + (centroid - c) + panBy
@@ -226,7 +258,7 @@ fun LiveView(
                     },
                     onTap = { o -> val i = toImageState.value(o); tapState.value(i.x.toDouble(), i.y.toDouble()) },
                     // Back to the automatic view, however it was zoomed or panned.
-                    onDoubleTap = { transform.reset() },
+                    onDoubleTap = { followState.value() },
                 )
             },
     ) {
@@ -377,6 +409,8 @@ private fun rotate(v: Offset, a: Float): Offset {
 private fun wrapPi(a: Float): Float = (a - TWO_PI * round(a / TWO_PI)).toFloat()
 
 private const val MAX_ZOOM = 12f
+private const val FOLLOW_AGAIN_MS = 5000L
+private const val MAX_FILL_ZOOM = 2f
 private const val MAX_AUTO_ZOOM = 80f
 /** The closest auto zoom still shows this much sky, so there are stars around the pole. */
 private const val MIN_FRAME_ARCMIN = 30f
