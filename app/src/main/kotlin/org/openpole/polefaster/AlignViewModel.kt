@@ -262,6 +262,10 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         if (snap.phase == Phase.DONE && lastPhase != Phase.DONE) feedback.success()
+        // Each measured axis goes into the session log, so measurements can be compared.
+        if (snap.phase == Phase.ADJUST && lastPhase == Phase.AXIS) {
+            engine?.axis?.let { a -> note("axis: measured at ${"%.2f".format(a.x)}, ${"%.2f".format(a.y)} px after turning ${"%.1f".format(snap.rotationDeg)}°") }
+        }
         lastPhase = snap.phase
     }
 

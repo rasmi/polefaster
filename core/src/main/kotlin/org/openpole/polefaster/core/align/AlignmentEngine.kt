@@ -9,6 +9,7 @@ import org.openpole.polefaster.core.sky.SkyStar
 import org.openpole.polefaster.core.solve.PlateSolver
 import org.openpole.polefaster.core.solve.Solution
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 
 data class EngineConfig(
@@ -22,8 +23,11 @@ data class EngineConfig(
     val holdFrames: Int = 2,
     /** Aim at the true pole instead of the refracted pole the camera sees. */
     val aimTruePole: Boolean = false,
-    /** Rotation in RA needed to fit the axis, degrees. */
-    val minRotationDeg: Double = 30.0,
+    /**
+     * Rotation in RA needed to fit the axis, degrees. Any shift of the mount or camera between the
+     * two positions turns into axis error times 1 / (2 sin(turn / 2)): 1.3× at 45°, 1× at 60°.
+     */
+    val minRotationDeg: Double = 45.0,
     val latDeg: Double? = null,
     val lonDeg: Double? = null,
     /** An axis measured on an earlier night with this camera and mount. */
@@ -267,8 +271,9 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
         val fit = AxisFit.fit(ref, cur, guess[0], guess[1])
         if (fit == null || fit.residualPx > 3.0) { pendingAxis = null; return AxisStage.SETTLING to rot }
         val p = pendingAxis
-        if (p != null && abs(p.x - fit.x) < 3.0 && abs(p.y - fit.y) < 3.0) {
-            // Two still frames agree: the axis is confirmed.
+        if (p != null && hypot(p.x - fit.x, p.y - fit.y) < AXIS_AGREE_PX) {
+            // Two still frames agree: the axis is confirmed. Noise alone moves the fit about 0.1 px,
+            // so a bigger change means the mount is still settling after the turn.
             axis = AxisCalibration(fit.x, fit.y, sol.scaleArcsec, sol.wcs.parity)
             usingSaved = false
             phase = Phase.ADJUST
@@ -313,3 +318,6 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
 
 /** Once aligned, the error must grow this much past the threshold to go back to adjusting, so noise near it doesn't flick between the two. */
 private const val LEAVE_FACTOR = 1.25
+
+/** How closely two fits of the axis after the turn must agree, pixels (0.5 px is 15″). */
+private const val AXIS_AGREE_PX = 0.5

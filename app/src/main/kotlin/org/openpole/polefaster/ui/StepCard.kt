@@ -194,7 +194,7 @@ private fun WaitingForLocation(s: UiState, a: StepActions) {
     }
 }
 
-private const val MIN_ROTATION_DEG = 30.0
+private const val MIN_ROTATION_DEG = 45.0
 private const val GOOD_ROTATION_DEG = 60.0
 
 /** How far RA has turned, against the 60° the axis step wants. */
