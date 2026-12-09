@@ -416,17 +416,19 @@ fun LiveView(
             placer.circle(axisO, axisR + unit)
             if (!within) labels += 2 to {
                 val label = text.measure("Axis", labelStyle, softWrap = false)
-                // Behind the axis (away from the pole) first.
+                // Behind the axis (away from the pole) first, then a little further out. When the
+                // axis is in among the pole and the arrows with no room left, it goes unnamed.
                 val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
                 val dirs = listOf(right, -right, down, -down, Offset(diag, diag), Offset(-diag, diag), Offset(diag, -diag), Offset(-diag, -diag))
                     .sortedByDescending { it.x * away.x + it.y * away.y }
-                ink.text(label, placer.place("axis", label.size, dirs.map { placer.centre(axisO, it, axisR + unit, label.size) }, axisO))
+                val spots = listOf(axisR + unit, axisR + unit * 4f).flatMap { dist -> dirs.map { placer.centre(axisO, it, dist, label.size) } }
+                placer.placeIfClear("axis", label.size, spots, axisO)?.let { ink.text(label, it) }
             }
         }
         if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
             ink.layer()
             // The arrows need a location; until there is one the card says it is waiting.
-            if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, axisR, pole, text, tColor, unit)
+            if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)
         }
         // Most important first: the arrows' amounts, then the pole, the axis, star names.
         labels.sortedBy { it.first }.forEach { it.second() }
@@ -489,16 +491,15 @@ private const val MIN_FRAME_THRESHOLDS = 4f
  */
 private fun DrawScope.boltArrows(
     ink: Ink, placer: Placer, labels: MutableList<Pair<Int, () -> Unit>>,
-    g: Guidance, up: Offset?, axis: Offset, axisR: Float, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
+    g: Guidance, up: Offset?, axis: Offset, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
 ) {
     val alt = g.altArcmin ?: return; val az = g.azArcmin ?: return
     val u = up ?: return
     val d = pole - axis
     val corner = axis + u * (d.x * u.x + d.y * u.y)
     val style = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Bold, color = c, fontSize = 28.sp)
-    // Returns whether the leg was drawn. [gap] leaves room after the previous arrow's point, and
-    // a label before the leg's start keeps [clear] from it (past the axis's ring for the first).
-    fun leg(from: Offset, to: Offset, label: String, amount: Double, gap: Float = 0f, clear: Float = unit * 2f): Boolean {
+    // Returns whether the leg was drawn. [gap] leaves room after the previous arrow's point.
+    fun leg(from: Offset, to: Offset, label: String, amount: Double, gap: Float = 0f): Boolean {
         val len = (to - from).getDistance()
         if (amount < 0.25 || len < unit * 2f) return false
         val dir = (to - from) / len
@@ -516,18 +517,14 @@ private fun DrawScope.boltArrows(
         placer.circle(to - dir * (h * 0.5f), h * 0.6f)
         labels += 0 to {
             val layout = text.measure("$label ${formatArcmin(amount)}", style, softWrap = false)
-            // Beside the leg, on the side away from the other leg first; along it if the middle is taken.
+            // Just beside its leg, on the side away from the other leg if there's room, sliding
+            // along the leg to stay on screen and clear of the rest. Only the last leg's label may
+            // slide past its point (past the pole), so the first's never reads as the second's.
             val away = if (((from + to) / 2f - (axis + pole) / 2f).let { it.x * n.x + it.y * n.y } >= 0) n else -n
-            // Close to the leg on either side, then just before its start (reading into the
-            // arrow), then further out.
-            fun beside(dist: Float) = listOf(away, -away).flatMap { side ->
-                listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.8f).map { t -> placer.centre(from + (to - from) * t, side, unit * dist, layout.size) }
-            }
-            val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, clear, layout.size) + beside(14f) + beside(22f)
-            ink.text(layout, placer.place(label, layout.size, spots, (from + to) / 2f))
+            ink.text(layout, placer.along(label, layout.size, from, to, listOf(away, -away), unit * 1.5f, pastPoint = to == pole))
         }
         return true
     }
-    val first = leg(axis, corner, if (alt >= 0) "Up" else "Down", abs(alt), clear = axisR + unit)
+    val first = leg(axis, corner, if (alt >= 0) "Up" else "Down", abs(alt))
     leg(corner, pole, if (az >= 0) "Right" else "Left", abs(az), gap = if (first) unit * 1.5f else 0f)
 }

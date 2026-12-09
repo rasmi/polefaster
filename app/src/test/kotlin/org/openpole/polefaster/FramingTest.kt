@@ -85,7 +85,7 @@ class FramingTest {
 
     @Test
     fun boltTurnInRealTime() {
-        // A bolt turned for a few seconds, a pause, and again: frames every second, drawn every 250 ms.
+        // Each bolt turned in turn, with pauses: frames every second, drawn every 250 ms.
         val lat = -33.9; val lon = 151.2
         val cat = Catalog.bundled()
         val sim = SkySimulator(cat, SimConfig(latDeg = lat, lonDeg = lon))
@@ -106,9 +106,10 @@ class FramingTest {
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         var n = 0
-        fun second(turn: Double) {
-            val g = last?.guidance
-            if (turn > 0 && g?.altArcmin != null) sim.adjust(g.altArcmin!! * turn, g.azArcmin!! * turn)
+        // One bolt at a time, as by hand: altitude all the way, a pause, then azimuth.
+        val alt0 = last!!.guidance!!.altArcmin!!; val az0 = last!!.guidance!!.azArcmin!!
+        fun second(alt: Double = 0.0, az: Double = 0.0) {
+            if (alt != 0.0 || az != 0.0) sim.adjust(alt, az)
             val f = sim.render(t, 1_000_000); t += 1000
             val s = engine.process(f); last = s
             shown = state(s, f, place)
@@ -117,10 +118,10 @@ class FramingTest {
                 rule.onRoot().captureRoboImage("build/screenshots/anim/${(n++).toString().padStart(3, '0')}.png")
             }
         }
-        repeat(3) { second(0.0) }
-        repeat(5) { second(0.1) }
-        repeat(5) { second(0.0) }
-        repeat(5) { second(0.1) }
-        repeat(5) { second(0.0) }
+        repeat(3) { second() }
+        repeat(8) { second(alt = alt0 / 8) }
+        repeat(6) { second() }
+        repeat(8) { second(az = az0 / 8) }
+        repeat(5) { second() }
     }
 }

@@ -4,7 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Finds a spot for each label on the sky: between [top] and [bottom] (clear of the buttons and
@@ -35,13 +37,19 @@ class Placer(
      * (remembered relative to [anchor], in [memory]) for as long as that place stays clear,
      * however the view zooms or the marker moves, so it doesn't flick between two spots.
      */
-    fun place(key: String, box: IntSize, centres: List<Offset>, anchor: Offset): Offset {
+    fun place(key: String, box: IntSize, centres: List<Offset>, anchor: Offset): Offset = place(key, box, centres, anchor, false)!!
+
+    /** As [place], but null (and nothing taken) when none of [centres] is clear: for a label that can go. */
+    fun placeIfClear(key: String, box: IntSize, centres: List<Offset>, anchor: Offset): Offset? = place(key, box, centres, anchor, true)
+
+    private fun place(key: String, box: IntSize, centres: List<Offset>, anchor: Offset, optional: Boolean): Offset? {
         // Each spot is judged where the label would really go: pushed back inside the band if it
         // pokes out, and costing more the further it had to move.
         val spots = centres.map { inside(rectAt(it, box)) }
         val pushed = centres.indices.map { (spots[it].topLeft - rectAt(centres[it], box).topLeft).getDistance() }
         val hits = spots.map { cost(it) }
         val clear = centres.indices.filter { hits[it] == 0f && pushed[it] <= 4f * pad }
+        if (optional && clear.isEmpty()) return null
         val i = memory[key]?.let { last -> clear.minByOrNull { (centres[it] - anchor - last).getDistance() } }
             ?: clear.firstOrNull { pushed[it] == 0f } ?: clear.firstOrNull()
             ?: centres.indices.minBy { hits[it] + pushed[it] * 10f }
@@ -50,6 +58,69 @@ class Placer(
         rects += r.inflate(pad / 2)
         return r.topLeft
     }
+
+    /**
+     * The top-left of the label [key] of the arrow from [from] to [to]: [gap] beside the arrow, on
+     * the first of [sides] (unit normals to it) that has room, and as near the arrow's middle as is
+     * clear. As the arrow moves, the label slides along it (past its start, and past its point if
+     * [pastPoint]) to stay in the band and clear of the rest. It only moves to the far side of
+     * something in its way once that side is much nearer the middle, so it doesn't flick between
+     * the two.
+     */
+    fun along(key: String, box: IntSize, from: Offset, to: Offset, sides: List<Offset>, gap: Float, pastPoint: Boolean = true): Offset {
+        val len = (to - from).getDistance()
+        val dir = if (len > 0f) (to - from) / len else Offset(1f, 0f)
+        val mid = len / 2f
+        class Run(val side: Int, val base: Offset, val lo: Float, val hi: Float) {
+            val at = mid.coerceIn(lo, hi)
+            val off = abs(at - mid)
+            // The other side only when it is a label's width nearer the middle.
+            val score = off + side * box.width
+        }
+        val runs = mutableListOf<Run>()
+        sides.forEachIndexed { k, n ->
+            // The line the label's centre slides along, and where on it the label is on screen.
+            val base = from + n * (gap + abs(n.x) * box.width / 2 + abs(n.y) * box.height / 2)
+            fun ok(s: Float) = rectAt(base + dir * s, box).let { fits(it) && cost(it) == 0f }
+            // The exact end of a clear stretch, between a clear and a blocked spot.
+            fun edge(clear: Float, blocked: Float): Float {
+                var c = clear; var b = blocked
+                repeat(6) { val m = (c + b) / 2f; if (ok(m)) c = m else b = m }
+                return c
+            }
+            var a = -1e6f; var b = 1e6f
+            fun clip(p: Float, d: Float, lo: Float, hi: Float) {
+                if (abs(d) < 1e-6f) { if (p < lo || p > hi) { a = 1f; b = 0f } }
+                else { val t1 = (lo - p) / d; val t2 = (hi - p) / d; a = max(a, min(t1, t2)); b = min(b, max(t1, t2)) }
+            }
+            clip(base.x, dir.x, 0f, width); clip(base.y, dir.y, top, bottom)
+            if (!pastPoint) b = min(b, len - abs(dir.x) * box.width / 2 - abs(dir.y) * box.height / 2)
+            val step = pad / 2f
+            var lo = Float.NaN; var last = Float.NaN
+            var s = a + step / 2f
+            while (s <= b) {
+                if (ok(s)) { if (lo.isNaN()) lo = if (last.isNaN()) s else edge(s, last) }
+                else if (!lo.isNaN()) { runs += Run(k, base, lo, edge(last, s)); lo = Float.NaN }
+                last = s; s += step
+            }
+            if (!lo.isNaN()) runs += Run(k, base, lo, last)
+        }
+        val best = runs.minByOrNull { it.score }
+            ?: return place(key, box, sides.flatMap { n -> listOf(0.5f, 0.25f, 0.75f, 0f, 1f).map { t -> centre(from + (to - from) * t, n, gap, box) } }, to)
+        // The stretch it was on last time, side and all, unless another is much nearer the middle.
+        val kept = memory[key]?.let { prev ->
+            val p = to + prev
+            runs.minBy { r -> (r.base + dir * ((p - r.base).let { it.x * dir.x + it.y * dir.y }).coerceIn(r.lo, r.hi) - p).getDistance() }
+        }
+        val run = if (kept != null && kept.off <= best.off + 4f * pad) kept else best
+        val c = run.base + dir * run.at
+        memory[key] = c - to
+        val r = rectAt(c, box)
+        rects += r.inflate(pad / 2)
+        return r.topLeft
+    }
+
+    private fun fits(r: Rect) = r.left >= pad && r.right <= width - pad && r.top >= top + pad && r.bottom <= bottom - pad
 
     private fun rectAt(c: Offset, box: IntSize) = Rect(c.x - box.width / 2f, c.y - box.height / 2f, c.x + box.width / 2f, c.y + box.height / 2f)
 
