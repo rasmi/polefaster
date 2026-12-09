@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.TextMeasurer
@@ -38,7 +39,12 @@ import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.round
+import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -91,7 +97,26 @@ fun LiveView(
     // Auto zoom while adjusting: the axis and the pole fill the middle of the view, so the
     // gap stays easy to see as it shrinks.
     val adjusting = g != null && (manual?.stage == ManualStage.ADJUST || snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE)
-    // Auto framing: a box in image pixels (width, height, centre) to fit in the view.
+    // Orientation: while adjusting with a location, the view turns so the zenith is up on the
+    // screen (and mirrors if the camera image is flipped). Then "Down" points down the screen and
+    // "Right" points right, like the mount in front of you.
+    val upV = g?.upPx?.takeIf { adjusting }
+    val rightV = g?.rightPx?.takeIf { adjusting }
+    val unwrapped = remember { floatArrayOf(0f) }
+    if (upV != null) {
+        val raw = (-PI / 2 - atan2(upV[1], upV[0])).toFloat()
+        unwrapped[0] += wrapPi(raw - unwrapped[0])
+    } else {
+        unwrapped[0] = (round(unwrapped[0] / TWO_PI) * TWO_PI).toFloat()
+    }
+    val mirror = upV != null && rightV != null &&
+        rotate(Offset(rightV[0].toFloat(), rightV[1].toFloat()), unwrapped[0]).x < 0f
+    val angle by animateFloatAsState(unwrapped[0], tween(600), label = "angle")
+    val oriented = mirror || abs(wrapPi(angle)) > 1e-3f
+    /** Image axes to screen axes, and back. */
+    fun m(v: Offset, a: Float = angle): Offset = rotate(v, a).let { if (mirror) Offset(-it.x, it.y) else it }
+    fun mInv(v: Offset): Offset = rotate(if (mirror) Offset(-v.x, v.y) else v, -angle)
+    // Auto framing: a box (width, height in screen-oriented image pixels; centre in image pixels) to fit in the view.
     val autoFrame: FloatArray? = if (!adjusting && tgtX != null && tgtY != null) {
         // Before adjusting: keep the pole in view, at the normal zoom.
         floatArrayOf(iw, ih, tgtX, tgtY)
@@ -99,16 +124,20 @@ fun LiveView(
         // While adjusting: the axis, the pole and the corner of the two arrows fill the view,
         // and never less than a patch of sky wide enough to hold some stars.
         val ax = axisPx[0].toFloat(); val ay = axisPx[1].toFloat()
-        val xs = mutableListOf(ax, tgtX); val ys = mutableListOf(ay, tgtY)
+        val pts = mutableListOf(Offset(ax, ay), Offset(tgtX, tgtY))
         g?.upPx?.let { up ->
             val ux = up[0].toFloat(); val uy = up[1].toFloat()
             val k = (tgtX - ax) * ux + (tgtY - ay) * uy
-            xs.add(ax + ux * k); ys.add(ay + uy * k)
+            pts.add(Offset(ax + ux * k, ay + uy * k))
         }
+        // Measured the way the screen will show it (turned to the final orientation).
+        val o = pts.map { m(it, unwrapped[0]) }
         val scaleArcsec = (snap?.solution?.scaleArcsec ?: 30.0).toFloat()
         val zone = max(2f * state.settings.thresholdArcmin.toFloat(), MIN_FRAME_ARCMIN) * 60f / scaleArcsec
-        val w = max(xs.max() - xs.min(), zone); val h = max(ys.max() - ys.min(), zone)
-        floatArrayOf(w, h, (xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2)
+        val w = max(o.maxOf { it.x } - o.minOf { it.x }, zone); val h = max(o.maxOf { it.y } - o.minOf { it.y }, zone)
+        val c = Offset((o.maxOf { it.x } + o.minOf { it.x }) / 2, (o.maxOf { it.y } + o.minOf { it.y }) / 2)
+        val ci = rotate(if (mirror) Offset(-c.x, c.y) else c, -unwrapped[0])
+        floatArrayOf(w, h, ci.x, ci.y)
     } else null
     val autoW by animateFloatAsState(autoFrame?.get(0) ?: iw, tween(700), label = "autoW")
     val autoH by animateFloatAsState(autoFrame?.get(1) ?: ih, tween(700), label = "autoH")
@@ -132,7 +161,9 @@ fun LiveView(
         min(0.5f * canvasSize.width / autoW, 0.7f * visibleH() / autoH).div(baseScale()).coerceIn(1f, MAX_AUTO_ZOOM)
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
-        val want = if (!autoOn) transform.pan else Offset(-(autoCx - iw / 2) * s, -(autoCy - ih / 2) * s)
+        val want = if (!autoOn) transform.pan else -m(Offset((autoCx - iw / 2) * s, (autoCy - ih / 2) * s))
+        // Turned, the sky past the image's edge is black like the sky itself: no need to clamp.
+        if (oriented) return want
         // Keep the image covering the screen: never pan past its edges (when it is big enough).
         val c = viewCenter()
         fun clamp(v: Float, center: Float, imageSize: Float, viewSize: Float): Float {
@@ -147,16 +178,19 @@ fun LiveView(
     fun toScreen(x: Float, y: Float): Offset {
         val s = baseScale() * zoomNow(); val pan = panNow()
         val c = viewCenter()
-        return Offset(c.x + (x - iw / 2) * s + pan.x, c.y + (y - ih / 2) * s + pan.y)
+        return c + m(Offset((x - iw / 2) * s, (y - ih / 2) * s)) + pan
     }
     fun toImage(o: Offset): Offset {
         val s = baseScale() * zoomNow(); val pan = panNow()
         val c = viewCenter()
-        return Offset((o.x - c.x - pan.x) / s + iw / 2, (o.y - c.y - pan.y) / s + ih / 2)
+        val v = mInv((o - c - pan) / s)
+        return Offset(v.x + iw / 2, v.y + ih / 2)
     }
     val autoState = rememberUpdatedState(autoOn)
     val zoomState = rememberUpdatedState(::zoomNow)
     val panState = rememberUpdatedState(::panNow)
+    val toImageState = rememberUpdatedState(::toImage)
+    val mState = rememberUpdatedState<(Offset) -> Offset> { m(it) }
 
     Canvas(
         modifier
@@ -189,14 +223,14 @@ fun LiveView(
                         tryAwaitRelease()
                         show.cancel(); holding = false
                     },
-                    onTap = { o -> val i = toImage(o); tapState.value(i.x.toDouble(), i.y.toDouble()) },
+                    onTap = { o -> val i = toImageState.value(o); tapState.value(i.x.toDouble(), i.y.toDouble()) },
                     onDoubleTap = { o ->
                         if (transform.zoom > 1.5f || autoState.value) transform.reset() else {
-                            val t = targetState.value ?: toImage(o)
+                            val t = targetState.value ?: toImageState.value(o)
                             transform.auto = false
                             transform.zoom = 4f
                             val s = baseScale() * 4f
-                            transform.pan = Offset(-(t.x - iw / 2) * s, -(t.y - ih / 2) * s)
+                            transform.pan = -mState.value(Offset((t.x - iw / 2) * s, (t.y - ih / 2) * s))
                         }
                     },
                 )
@@ -206,15 +240,19 @@ fun LiveView(
         val s = baseScale() * zoomNow()
         val img = state.image
         if (img != null) {
-            val tl = toScreen(0f, 0f)
-            drawImage(
-                img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                dstOffset = IntOffset(tl.x.toInt(), tl.y.toInt()),
-                dstSize = IntSize((iw * s).toInt(), (ih * s).toInt()),
-                filterQuality = if (!autoOn && zoomNow() > 2f) FilterQuality.None else FilterQuality.Low,
-                // Zoomed far in, the image is only a blur of noise: fade it so the markers stand out.
-                alpha = 1f,
-            )
+            val mid = toScreen(iw / 2, ih / 2)
+            withTransform({
+                // Applied to the image in reverse order: turn, then mirror.
+                if (mirror) scale(-1f, 1f, pivot = mid)
+                rotate(Math.toDegrees(angle.toDouble()).toFloat(), pivot = mid)
+            }) {
+                drawImage(
+                    img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
+                    dstOffset = IntOffset((mid.x - iw * s / 2).toInt(), (mid.y - ih * s / 2).toInt()),
+                    dstSize = IntSize((iw * s).toInt(), (ih * s).toInt()),
+                    filterQuality = if (!autoOn && zoomNow() > 2f) FilterQuality.None else FilterQuality.Low,
+                )
+            }
         }
         val unit = size.minDimension / 100f
         val ink = Ink(1.5.dp.toPx(), text)
@@ -263,7 +301,8 @@ fun LiveView(
                 // With a location the arrows show the way; without one, a ring the size of the error.
                 arrows = {
                     if (g?.upPx == null && !within) ink.ring(tColor, r, axisO, unit * 0.5f)
-                    if (!within) boltArrows(ink, g!!, axisO, pole, s, text, tColor, unit)
+                    val crossR = max(unit * 9f, state.settings.thresholdArcmin.toFloat() * 60f / arcsecPerPx.toFloat() * s)
+                    if (!within) boltArrows(ink, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, crossR, text, tColor, unit)
                 }
             }
             // While adjusting, the pole's circle is the "aligned" zone, so it grows with the zoom.
@@ -272,10 +311,20 @@ fun LiveView(
             crosshair(ink, pole, if (adjusting) max(unit * 9f, zonePx) else unit * 4.5f, tColor, if (adjusting) unit * 1.4f else unit * 1.2f)
             if (!within) {
                 val label = text.measure(if (snap?.north == false) "South pole" else "Pole", TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = tColor, fontSize = LABEL_SIZE), softWrap = false)
+                val crossR = max(unit * 9f, zonePx)
                 // While adjusting: past the pole, on the far side from the axis, so it never sits on an arrow.
                 val away = axisPx?.takeIf { adjusting }?.let { pole - toScreen(it[0].toFloat(), it[1].toFloat()) }
-                if (away != null && away.getDistance() > 1f) {
-                    ink.text(label, labelAt(label.size, pole, away / away.getDistance(), max(unit * 9f, zonePx) + unit * 2f, unit))
+                if (away != null && upV != null) {
+                    // Turned upright, the last arrow comes in sideways: the label goes past the
+                    // crosshair's far arm, just under it.
+                    // If there's no room on that side, it goes under the crosshair instead.
+                    val side = if (away.x >= 0f) 1f else -1f
+                    val reach = crossR * 1.7f + unit
+                    val fits = if (side > 0) pole.x + reach + label.size.width < size.width - unit else pole.x - reach - label.size.width > unit
+                    if (fits) ink.text(label, labelAt(label.size, pole + Offset(0f, label.size.height / 2f + unit * 0.6f), Offset(side, 0f), reach, unit))
+                    else ink.text(label, labelAt(label.size, pole, Offset(0f, 1f), reach, unit))
+                } else if (away != null && away.getDistance() > 1f) {
+                    ink.text(label, labelAt(label.size, pole, away / away.getDistance(), crossR + unit * 2f, unit))
                 } else {
                     ink.text(label, pole + Offset(unit * 5.5f, unit * 1.2f))
                 }
@@ -337,6 +386,16 @@ private fun crosshair(ink: Ink, o: Offset, r: Float, c: Color, unit: Float) {
 
 /** One size for every label on the sky; only the arrows' amounts are bigger. */
 private val LABEL_SIZE = 20.sp
+private const val TWO_PI = 2 * PI
+
+private fun rotate(v: Offset, a: Float): Offset {
+    val c = cos(a); val s = sin(a)
+    return Offset(v.x * c - v.y * s, v.x * s + v.y * c)
+}
+
+/** The same angle, between -π and π. */
+private fun wrapPi(a: Float): Float = (a - TWO_PI * round(a / TWO_PI)).toFloat()
+
 private const val MAX_ZOOM = 12f
 private const val MAX_AUTO_ZOOM = 80f
 /** The closest auto zoom still shows this much sky, so there are stars around the pole. */
@@ -347,14 +406,13 @@ private const val MIN_FRAME_ARCMIN = 30f
  * image's "up" and an azimuth leg from there to the pole, each with an arrowhead and its amount.
  * Without a location there is no up, so only the straight line is drawn.
  */
-private fun DrawScope.boltArrows(ink: Ink, g: Guidance, axis: Offset, pole: Offset, scale: Float, text: TextMeasurer, c: Color, unit: Float) {
-    val up = g.upPx
+private fun DrawScope.boltArrows(ink: Ink, g: Guidance, up: Offset?, axis: Offset, pole: Offset, crossR: Float, text: TextMeasurer, c: Color, unit: Float) {
     val alt = g.altArcmin; val az = g.azArcmin
     if (up == null || alt == null || az == null) {
         ink.line(c.copy(alpha = 0.7f), axis, pole, unit * 0.35f)
         return
     }
-    val u = Offset(up[0].toFloat(), up[1].toFloat())
+    val u = up
     val d = pole - axis
     val corner = axis + u * (d.x * u.x + d.y * u.y)
     val style = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Bold, color = c, fontSize = 28.sp)
@@ -375,7 +433,9 @@ private fun DrawScope.boltArrows(ink: Ink, g: Guidance, axis: Offset, pole: Offs
         })
         val layout = text.measure("$label ${formatArcmin(amount)}", style, softWrap = false)
         // Beside the leg's middle, on the side away from the other leg.
-        val mid = (from + to) / 2f
+        // The middle of the part outside the pole's crosshair, so the label never sits on it.
+        val clear = if (to == pole) min(len * 0.5f, crossR * 1.7f) else 0f
+        val mid = (from + to - dir * clear) / 2f
         val away = if (((from + to) / 2f - (axis + pole) / 2f).let { it.x * n.x + it.y * n.y } >= 0) n else -n
         // If that side runs off the screen, use the other side.
         fun spill(d: Offset): Float {

@@ -35,9 +35,9 @@ class ScreensTest {
     private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val start = 1796360400000L
 
-    private fun session(): List<Pair<Snapshot, Frame>> {
+    private fun session(lat: Double = 52.0, lon: Double = 5.0): List<Pair<Snapshot, Frame>> {
         val cat = Catalog.bundled()
-        val c = SimConfig(latDeg = 52.0, lonDeg = 5.0)
+        val c = SimConfig(latDeg = lat, lonDeg = lon)
         val sim = SkySimulator(cat, c)
         val engine = AlignmentEngine(cat, EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg))
         val out = ArrayList<Pair<Snapshot, Frame>>()
@@ -57,10 +57,10 @@ class ScreensTest {
         return out
     }
 
-    private fun state(s: Snapshot, f: Frame, red: Boolean = true) = UiState(
+    private fun state(s: Snapshot, f: Frame, red: Boolean = true, place: Place = Place(52.0, 5.0, true)) = UiState(
         source = SourceState.Streaming(7.7, 120, 0, "PoleMaster"),
         snapshot = s, image = FrameImage().render(f, s.detection, red),
-        settings = AppSettings(redNight = red, guideSeen = true), place = Place(52.0, 5.0, true), gpsFix = true,
+        settings = AppSettings(redNight = red, guideSeen = true), place = place, gpsFix = true,
     )
 
     private fun shot(name: String, content: @Composable () -> Unit) =
@@ -83,6 +83,15 @@ class ScreensTest {
         shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
         shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
         shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
+    }
+
+    @Test
+    fun south() {
+        // Sydney: the view turns so the zenith is up and "Right" points right here too.
+        val run = session(-33.9, 151.2)
+        val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
+        val sydney = Place(-33.9, 151.2, true)
+        shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
     }
 
     @Test
