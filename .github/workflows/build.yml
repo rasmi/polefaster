@@ -2,12 +2,19 @@ name: Build and test
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,6 +33,21 @@ jobs:
         run: ./gradlew :core:test
       - name: Build the APKs and render the screens
         run: ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+      - name: Publish the debug APK as the "Latest build" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk PoleFaster-debug.apk
+          git tag -f latest
+          git push -f origin refs/tags/latest
+          notes="Debug build of ${GITHUB_SHA::7}. Installs over earlier builds from this page."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --prerelease --title "Latest build" --notes "$notes"
+          else
+            gh release create latest --prerelease --title "Latest build" --notes "$notes"
+          fi
+          gh release upload latest PoleFaster-debug.apk --clobber
       - uses: actions/upload-artifact@v7
         with:
           name: polefaster-apks

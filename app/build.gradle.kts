@@ -20,6 +20,14 @@ android {
     // without it the release APK is unsigned, which is what F-Droid wants.
     val keystore = System.getenv("POLEFASTER_KEYSTORE")
     signingConfigs {
+        // A fixed debug key, checked in, so each CI build installs over the last one.
+        // It is public and only for debug builds; releases use the key above.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (keystore != null) {
             create("release") {
                 storeFile = file(keystore)
