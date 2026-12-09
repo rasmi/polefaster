@@ -1,7 +1,8 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -87,12 +88,14 @@ fun LiveView(
     val g = manual?.guidance ?: snap?.guidance
     val tgtX = (g?.targetX ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleX ?: snap?.polePx?.get(0))?.toFloat()
     val tgtY = (g?.targetY ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleY ?: snap?.polePx?.get(1))?.toFloat()
-    val ease = tween<Float>(450)
+    val ease = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+    // Springs, not fixed-length tweens: they follow a target that moves every frame without restarting.
+    val frameSpring = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     val poleX by animateFloatAsState(tgtX ?: iw / 2, ease, label = "poleX")
     val poleY by animateFloatAsState(tgtY ?: ih / 2, ease, label = "poleY")
     val axisPx = manual?.axis ?: snap?.axisPx
     val ringError = g?.totalArcmin?.toFloat()
-    val ring by animateFloatAsState(ringError ?: 0f, tween(500), label = "ring")
+    val ring by animateFloatAsState(ringError ?: 0f, frameSpring, label = "ring")
 
     // Auto zoom while adjusting: the axis and the pole fill the middle of the view, so the
     // gap stays easy to see as it shrinks.
@@ -111,7 +114,7 @@ fun LiveView(
     }
     val mirror = upV != null && rightV != null &&
         rotate(Offset(rightV[0].toFloat(), rightV[1].toFloat()), unwrapped[0]).x < 0f
-    val angle by animateFloatAsState(unwrapped[0], tween(600), label = "angle")
+    val angle by animateFloatAsState(unwrapped[0], spring(stiffness = Spring.StiffnessMedium), label = "angle")
     val oriented = mirror || abs(wrapPi(angle)) > 1e-3f
     /** Image axes to screen axes, and back. */
     fun m(v: Offset, a: Float = angle): Offset = rotate(v, a).let { if (mirror) Offset(-it.x, it.y) else it }
@@ -139,10 +142,10 @@ fun LiveView(
         val ci = rotate(if (mirror) Offset(-c.x, c.y) else c, -unwrapped[0])
         floatArrayOf(w, h, ci.x, ci.y)
     } else null
-    val autoW by animateFloatAsState(autoFrame?.get(0) ?: iw, tween(700), label = "autoW")
-    val autoH by animateFloatAsState(autoFrame?.get(1) ?: ih, tween(700), label = "autoH")
-    val autoCx by animateFloatAsState(autoFrame?.get(2) ?: iw / 2, tween(700), label = "autoCx")
-    val autoCy by animateFloatAsState(autoFrame?.get(3) ?: ih / 2, tween(700), label = "autoCy")
+    val autoW by animateFloatAsState(autoFrame?.get(0) ?: iw, frameSpring, label = "autoW")
+    val autoH by animateFloatAsState(autoFrame?.get(1) ?: ih, frameSpring, label = "autoH")
+    val autoCx by animateFloatAsState(autoFrame?.get(2) ?: iw / 2, frameSpring, label = "autoCx")
+    val autoCy by animateFloatAsState(autoFrame?.get(3) ?: ih / 2, frameSpring, label = "autoCy")
     val autoOn = transform.auto && autoFrame != null
 
     val tapState = rememberUpdatedState(onTap)
@@ -261,16 +264,22 @@ fun LiveView(
         if (snap?.solution == null) snap?.detection?.stars?.take(60)?.forEach { st ->
             ink.ring(p.sky.copy(alpha = 0.5f), unit * 1.6f, toScreen(st.x.toFloat(), st.y.toFloat()), unit * 0.25f)
         }
-        // Star names, placed on the side away from the pole marker so they never collide.
-        val poleScreen = if (tgtX != null && tgtY != null) toScreen(poleX, poleY) else null
+        // Labels are placed last, once every marker and arrow is known, so none sit on another.
+        val placer = Placer(size.width, size.height, unit)
+        val labels = mutableListOf<Pair<Int, () -> Unit>>()
+        val labelStyle = TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE)
+        val right = Offset(1f, 0f); val down = Offset(0f, 1f)
+        val diag = 0.7071f
         // Star names: hidden while adjusting, when only the axis and pole matter.
         if (!adjusting) snap?.labels?.forEach { l ->
             val o = toScreen(l.x.toFloat(), l.y.toFloat())
             ink.ring(p.sky, unit * 3f, o, unit * 0.35f)
-            val layout = text.measure(l.name, TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE), softWrap = false)
-            val left = poleScreen != null && (o - poleScreen).getDistance() < unit * 25 && o.x <= poleScreen.x + unit * 4
-            val at = if (left) o + Offset(-unit * 4f - layout.size.width, -layout.size.height / 2f) else o + Offset(unit * 4f, -layout.size.height / 2f)
-            ink.text(layout, at)
+            placer.circle(o, unit * 3.4f)
+            labels += 3 to {
+                val layout = text.measure(l.name, labelStyle, softWrap = false)
+                val d = unit * 4f
+                ink.text(layout, placer.place(layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }))
+            }
         }
         // Manual chart.
         if (manual != null && manual.stage != ManualStage.TAP_STAR) {
@@ -278,78 +287,68 @@ fun LiveView(
                 val o = toScreen(c.x, c.y)
                 val r = unit * max(0.8f, 3.2f - 0.45f * c.mag)
                 ink.ring(p.sky, r, o, unit * 0.35f)
-                if (c.name != null && c.mag < 4.5f) ink.text(text.measure(c.name, TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE)), o + Offset(r + unit, -unit * 1.2f))
+                if (c.name != null && c.mag < 4.5f) ink.text(text.measure(c.name, labelStyle), o + Offset(r + unit, -unit * 1.2f))
             }
         }
         manual?.taps?.forEachIndexed { i, t ->
             val o = toScreen(t[0].toFloat(), t[1].toFloat())
             ink.ring(p.sky, unit * 3f, o, unit * 0.4f)
-            ink.text(text.measure("${i + 1}", TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE)), o + Offset(unit * 3.4f, -unit * 3.4f))
+            ink.text(text.measure("${i + 1}", labelStyle), o + Offset(unit * 3.4f, -unit * 3.4f))
         }
 
         val within = adjusting && (ringError ?: 99f) < state.settings.thresholdArcmin
         val tColor = if (within) p.good else p.sky
         val pole = toScreen(poleX, poleY)
+        val axisO = axisPx?.let { toScreen(it[0].toFloat(), it[1].toFloat()) }
+        // While adjusting, the pole's circle is the "aligned" zone, so it grows with the zoom.
+        val zonePx = state.settings.thresholdArcmin.toFloat() * 60f / (snap?.solution?.scaleArcsec ?: 30.0).toFloat() * s
+        val crossR = if (adjusting) max(unit * 9f, zonePx) else unit * 4.5f
         // Layers, bottom to top: crosshair, axis, arrows (so an arrow's edge cuts across the others).
-        var arrows: (() -> Unit)? = null
         if (tgtX != null) {
-            if (adjusting && axisPx != null && snap?.solution != null || manual?.stage == ManualStage.ADJUST) {
-                // Target ring: its radius is the remaining error, so it closes in on the axis as you adjust.
-                val arcsecPerPx = snap?.solution?.scaleArcsec ?: 30.0
-                val r = max(unit * 2.5f, (ring * 60f / arcsecPerPx.toFloat()) * s)
-                val axisO = toScreen(axisPx!![0].toFloat(), axisPx[1].toFloat())
-                // With a location the arrows show the way; without one, a ring the size of the error.
-                arrows = {
-                    if (g?.upPx == null && !within) ink.ring(tColor, r, axisO, unit * 0.5f)
-                    val crossR = max(unit * 9f, state.settings.thresholdArcmin.toFloat() * 60f / arcsecPerPx.toFloat() * s)
-                    if (!within) boltArrows(ink, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, crossR, text, tColor, unit)
-                }
-            }
-            // While adjusting, the pole's circle is the "aligned" zone, so it grows with the zoom.
-            val zonePx = state.settings.thresholdArcmin.toFloat() * 60f / (snap?.solution?.scaleArcsec ?: 30.0).toFloat() * s
             ink.layer()
-            crosshair(ink, pole, if (adjusting) max(unit * 9f, zonePx) else unit * 4.5f, tColor, if (adjusting) unit * 1.4f else unit * 1.2f)
-            if (!within) {
-                val label = text.measure(if (snap?.north == false) "South pole" else "Pole", TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = tColor, fontSize = LABEL_SIZE), softWrap = false)
-                val crossR = max(unit * 9f, zonePx)
-                // While adjusting: past the pole, on the far side from the axis, so it never sits on an arrow.
-                val away = axisPx?.takeIf { adjusting }?.let { pole - toScreen(it[0].toFloat(), it[1].toFloat()) }
-                if (away != null && upV != null) {
-                    // Turned upright, the last arrow comes in sideways: the label goes past the
-                    // crosshair's far arm, just under it.
-                    // If there's no room on that side, it goes under the crosshair instead.
-                    val side = if (away.x >= 0f) 1f else -1f
-                    val reach = crossR * 1.7f + unit
-                    val fits = if (side > 0) pole.x + reach + label.size.width < size.width - unit else pole.x - reach - label.size.width > unit
-                    if (fits) ink.text(label, labelAt(label.size, pole + Offset(0f, label.size.height / 2f + unit * 0.6f), Offset(side, 0f), reach, unit))
-                    else ink.text(label, labelAt(label.size, pole, Offset(0f, 1f), reach, unit))
-                } else if (away != null && away.getDistance() > 1f) {
-                    ink.text(label, labelAt(label.size, pole, away / away.getDistance(), crossR + unit * 2f, unit))
-                } else {
-                    ink.text(label, pole + Offset(unit * 5.5f, unit * 1.2f))
-                }
+            crosshair(ink, pole, crossR, tColor, if (adjusting) unit * 1.4f else unit * 1.2f)
+            placer.circle(pole, crossR + unit)
+            placer.segment(pole - right * crossR * 1.7f, pole + right * crossR * 1.7f, unit)
+            placer.segment(pole - down * crossR * 1.7f, pole + down * crossR * 1.7f, unit)
+            if (!within) labels += 1 to {
+                val label = text.measure(if (snap?.north == false) "South pole" else "Pole", labelStyle.copy(color = tColor), softWrap = false)
+                // Past the pole, on the far side from the axis first, then anywhere else around it.
+                val away = axisO?.takeIf { adjusting }?.let { pole - it }
+                val side = if ((away?.x ?: 1f) >= 0f) 1f else -1f
+                val arm = crossR * 1.7f + unit
+                val ring = crossR + unit
+                val spots = listOf(
+                    Offset(side, 0f) to arm, Offset(side * diag, diag) to ring, down to arm, Offset(side * diag, -diag) to ring,
+                    -down to arm, Offset(-side * diag, diag) to ring, Offset(-side, 0f) to arm, Offset(-side * diag, -diag) to ring,
+                )
+                ink.text(label, placer.place(label.size, spots.map { (d, dist) -> placer.centre(pole, d, dist, label.size) }))
             }
         }
-        if (axisPx != null) {
-            val o = toScreen(axisPx[0].toFloat(), axisPx[1].toFloat())
-            val zonePx = state.settings.thresholdArcmin.toFloat() * 60f / (snap?.solution?.scaleArcsec ?: 30.0).toFloat() * s
+        if (axisO != null) {
             val ar = if (adjusting) max(unit * 6f, zonePx * 0.4f) else unit * 2.4f
             ink.layer()
-            ink.dot(if (within) p.good else p.sky, if (adjusting) unit * 1.2f else ar * 0.5f, o)
-            ink.ring(if (within) p.good else p.sky, ar, o, if (adjusting) unit * 0.55f else unit * 0.35f)
-            if (!within) {
-                val label = text.measure("Axis", TextStyle(fontFamily = SkyFont, fontWeight = FontWeight.Medium, color = p.sky, fontSize = LABEL_SIZE), softWrap = false)
-                // While adjusting: behind the axis, on the far side from the pole.
-                val away = if (adjusting && tgtX != null) o - pole else null
-                if (away != null && away.getDistance() > 1f) {
-                    ink.text(label, labelAt(label.size, o, away / away.getDistance(), ar + unit * 2f, unit))
-                } else {
-                    ink.text(label, o + Offset(ar + unit * 0.6f, -ar - unit * 2.8f))
-                }
+            ink.dot(if (within) p.good else p.sky, if (adjusting) unit * 1.2f else ar * 0.5f, axisO)
+            ink.ring(if (within) p.good else p.sky, ar, axisO, if (adjusting) unit * 0.55f else unit * 0.35f)
+            placer.circle(axisO, ar + unit)
+            if (!within) labels += 2 to {
+                val label = text.measure("Axis", labelStyle, softWrap = false)
+                // Behind the axis (away from the pole) first.
+                val away = (axisO - pole).let { if (it.getDistance() > 1f) it / it.getDistance() else Offset(-diag, -diag) }
+                val dirs = listOf(right, -right, down, -down, Offset(diag, diag), Offset(-diag, diag), Offset(diag, -diag), Offset(-diag, -diag))
+                    .sortedByDescending { it.x * away.x + it.y * away.y }
+                ink.text(label, placer.place(label.size, dirs.map { placer.centre(axisO, it, ar + unit, label.size) }))
             }
         }
-        ink.layer()
-        arrows?.invoke()
+        if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
+            ink.layer()
+            // With a location the arrows show the way; without one, a ring the size of the error.
+            val arcsecPerPx = snap?.solution?.scaleArcsec ?: 30.0
+            val r = max(unit * 2.5f, (ring * 60f / arcsecPerPx.toFloat()) * s)
+            if (g?.upPx == null && !within) ink.ring(tColor, r, axisO, unit * 0.5f)
+            if (!within) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)
+        }
+        // Most important first: the arrows' amounts, then the pole, the axis, star names.
+        labels.sortedBy { it.first }.forEach { it.second() }
         ink.drawTo(this)
         if (holding) {
             val lines = cameraDetails(state)
@@ -366,13 +365,6 @@ fun LiveView(
             drawCircle(p.faint, size.minDimension * 0.3f, center, style = Stroke(unit * 0.3f))
         }
     }
-}
-
-/** Top-left for a label of [box] placed [dist] from [anchor] along [dir], kept on screen. */
-private fun DrawScope.labelAt(box: IntSize, anchor: Offset, dir: Offset, dist: Float, unit: Float): Offset {
-    val w = box.width.toFloat(); val h = box.height.toFloat()
-    val c = anchor + dir * (dist + abs(dir.x) * w / 2 + abs(dir.y) * h / 2)
-    return Offset((c.x - w / 2).coerceIn(unit, max(unit, size.width - w - unit)), (c.y - h / 2).coerceIn(unit, max(unit, size.height - h - unit)))
 }
 
 private fun crosshair(ink: Ink, o: Offset, r: Float, c: Color, unit: Float) {
@@ -406,10 +398,14 @@ private const val MIN_FRAME_ARCMIN = 30f
  * image's "up" and an azimuth leg from there to the pole, each with an arrowhead and its amount.
  * Without a location there is no up, so only the straight line is drawn.
  */
-private fun DrawScope.boltArrows(ink: Ink, g: Guidance, up: Offset?, axis: Offset, pole: Offset, crossR: Float, text: TextMeasurer, c: Color, unit: Float) {
+private fun DrawScope.boltArrows(
+    ink: Ink, placer: Placer, labels: MutableList<Pair<Int, () -> Unit>>,
+    g: Guidance, up: Offset?, axis: Offset, pole: Offset, text: TextMeasurer, c: Color, unit: Float,
+) {
     val alt = g.altArcmin; val az = g.azArcmin
     if (up == null || alt == null || az == null) {
         ink.line(c.copy(alpha = 0.7f), axis, pole, unit * 0.35f)
+        placer.segment(axis, pole, unit)
         return
     }
     val u = up
@@ -431,21 +427,20 @@ private fun DrawScope.boltArrows(ink: Ink, g: Guidance, up: Offset?, axis: Offse
             lineTo(to.x - dir.x * h - n.x * h * 0.55f, to.y - dir.y * h - n.y * h * 0.55f)
             close()
         })
-        val layout = text.measure("$label ${formatArcmin(amount)}", style, softWrap = false)
-        // Beside the leg's middle, on the side away from the other leg.
-        // The middle of the part outside the pole's crosshair, so the label never sits on it.
-        val clear = if (to == pole) min(len * 0.5f, crossR * 1.7f) else 0f
-        val mid = (from + to - dir * clear) / 2f
-        val away = if (((from + to) / 2f - (axis + pole) / 2f).let { it.x * n.x + it.y * n.y } >= 0) n else -n
-        // If that side runs off the screen, use the other side.
-        fun spill(d: Offset): Float {
-            val w = layout.size.width; val h = layout.size.height
-            val c = mid + d * (unit * 2.5f + abs(d.x) * w / 2 + abs(d.y) * h / 2)
-            return max(0f, unit - (c.x - w / 2)) + max(0f, c.x + w / 2 - (size.width - unit)) +
-                max(0f, unit - (c.y - h / 2)) + max(0f, c.y + h / 2 - (size.height - unit))
+        placer.segment(from, to, unit * 1.2f)
+        placer.circle(to - dir * (h * 0.5f), h * 0.6f)
+        labels += 0 to {
+            val layout = text.measure("$label ${formatArcmin(amount)}", style, softWrap = false)
+            // Beside the leg, on the side away from the other leg first; along it if the middle is taken.
+            val away = if (((from + to) / 2f - (axis + pole) / 2f).let { it.x * n.x + it.y * n.y } >= 0) n else -n
+            // Close to the leg on either side, then just before its start (reading into the
+            // arrow), then further out.
+            fun beside(dist: Float) = listOf(away, -away).flatMap { side ->
+                listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.8f).map { t -> placer.centre(from + (to - from) * t, side, unit * dist, layout.size) }
+            }
+            val spots = beside(2f) + beside(7f) + placer.centre(from, -dir, unit * 2f, layout.size) + beside(14f) + beside(22f)
+            ink.text(layout, placer.place(layout.size, spots))
         }
-        val side = if (spill(away) > 0f && spill(-away) < spill(away)) -away else away
-        ink.text(layout, labelAt(layout.size, mid, side, unit * 2.5f, unit))
         return true
     }
     val first = leg(axis, corner, if (alt >= 0) "Up" else "Down", abs(alt))

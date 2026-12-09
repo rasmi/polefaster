@@ -70,6 +70,8 @@ fun PoleFasterTheme(night: Boolean, content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
         primary = p.accent, onPrimary = Color.Black,
         secondary = p.dim, onSecondary = Color.Black,
+        // Selected segments and slider tracks: a shade of the same ink, not Material's default purple.
+        secondaryContainer = p.faint, onSecondaryContainer = p.ink,
         background = Color.Black, onBackground = p.ink,
         surface = Color(0xFF0B0B0B), onSurface = p.ink,
         surfaceVariant = Color(0xFF151010), onSurfaceVariant = p.dim,

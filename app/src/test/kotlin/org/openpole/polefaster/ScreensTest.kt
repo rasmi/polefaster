@@ -13,6 +13,7 @@ import org.openpole.polefaster.core.sim.SimConfig
 import org.openpole.polefaster.core.sim.SkySimulator
 import org.openpole.polefaster.core.sky.Catalog
 import org.openpole.polefaster.ui.AlignScreen
+import org.openpole.polefaster.ui.BarActions
 import org.openpole.polefaster.ui.FrameImage
 import org.openpole.polefaster.ui.GuideScreen
 import org.openpole.polefaster.ui.PoleFasterTheme
@@ -74,15 +75,20 @@ class ScreensTest {
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
         val close = run.last { it.first.phase == Phase.ADJUST }
         val done = run.last()
-        shot("1-plug-in") { PoleFasterTheme(true) { AlignScreen(UiState(settings = AppSettings(guideSeen = true)), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("2-axis") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("3-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
+        shot("1-plug-in") { PoleFasterTheme(true) { AlignScreen(UiState(settings = AppSettings(guideSeen = true)), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("2-axis") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("3-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false).let { it.copy(settings = it.settings.copy(sound = false)) }, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
         shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
-        shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
+        shot("10-settings") { PoleFasterTheme(true) { settings(state(adjust.first, adjust.second)) } }
+        state(adjust.first, adjust.second, place = Place(-33.87, 151.21, false)).let { st ->
+            val typed = st.copy(settings = st.settings.copy(manualLat = -33.87, manualLon = 151.21))
+            shot("10b-settings-typed") { PoleFasterTheme(true) { settings(typed) } }
+        }
+        shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
     @Test
@@ -91,7 +97,9 @@ class ScreensTest {
         val run = session(-33.9, 151.2)
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
         val sydney = Place(-33.9, 151.2, true)
-        shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
+        val axis = run.first { it.first.phase == Phase.AXIS && it.first.solution != null }
+        shot("2b-axis-south") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
     @Test
@@ -99,13 +107,12 @@ class ScreensTest {
     fun unfolded() {
         val run = session()
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
-        shot("9-unfolded-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
+        shot("9-unfolded-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
-    @Suppress("unused")
-    private val settingsNoop = SettingsActions({}, {}, {}, {}, {}, {}, {}, {})
+    private val settingsNoop = SettingsActions({}, {}, {}, {}, {}, {}, {})
+    private val bar = BarActions({}, {}, {}, {})
 
-    @Suppress("unused")
     @Composable
     private fun settings(s: UiState) = SettingsSheet(s, settingsNoop)
 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.openpole.polefaster.BuildConfig
 
 /** The one-screen first-run guide, also behind the ⓘ button. */
 @Composable
@@ -51,6 +52,10 @@ fun GuideScreen(onClose: () -> Unit) {
             Step(3, "Turn the altitude and azimuth bolts as the arrows show until it turns green.")
             Spacer(Modifier.height(8.dp))
             Button(onClose, colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = Color.Black)) { Text("Start") }
+            Text(
+                "PoleFaster ${BuildConfig.VERSION_NAME} · Star data: ESA Hipparcos",
+                style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 16.dp),
+            )
         }
     }
 }

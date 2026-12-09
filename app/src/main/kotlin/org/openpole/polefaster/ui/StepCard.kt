@@ -110,12 +110,8 @@ private fun CardBody(s: UiState, a: StepActions) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.sky, trackColor = LocalPalette.current.faint)
             }
             is SourceState.Failed -> {
-                if (s.kind == SourceKind.REPLAY) {
-                    Title("Replay finished")
-                } else {
-                    Title("Can't connect to the PoleMaster")
-                    Body(src.message)
-                }
+                Title("Can't connect to the PoleMaster")
+                Body(src.message)
                 Actions {
                     if (s.kind != SourceKind.CAMERA) Primary("Use the camera", a.useCamera)
                     else Secondary("Try a simulated sky", a.useSimulator)

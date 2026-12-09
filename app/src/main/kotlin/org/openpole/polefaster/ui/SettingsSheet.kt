@@ -1,11 +1,15 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,9 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.openpole.polefaster.AppSettings
-import org.openpole.polefaster.BuildConfig
 import org.openpole.polefaster.SourceKind
 import org.openpole.polefaster.UiState
 import java.util.Locale
@@ -46,7 +46,6 @@ class SettingsActions(
     val useGps: () -> Unit,
     val useSimulator: () -> Unit,
     val useCamera: () -> Unit,
-    val replay: () -> Unit,
     val saveSession: () -> Unit,
     val forgetAxis: () -> Unit,
     val close: () -> Unit,
@@ -76,30 +75,21 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             Labeled("Aligned when under ${formatArcmin(st.thresholdArcmin)}") {
                 Slider(st.thresholdArcmin.toFloat(), { v -> a.update { it.copy(thresholdArcmin = (v * 2).roundToInt() / 2.0) } }, valueRange = 0.5f..5f, steps = 8)
             }
-            Text("Aim for", style = MaterialTheme.typography.bodyLarge, color = p.ink, modifier = Modifier.padding(top = 8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                SegmentedButton(!st.aimTruePole, { a.update { it.copy(aimTruePole = false) } }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Refracted pole") }
-                SegmentedButton(st.aimTruePole, { a.update { it.copy(aimTruePole = true) } }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("True pole") }
-            }
-            Text(
-                "Refracted pole tracks best.",
-                style = MaterialTheme.typography.bodyMedium, color = p.dim, modifier = Modifier.padding(top = 6.dp),
-            )
             if (st.savedAxis != null) {
                 TextButton(a.forgetAxis, Modifier.padding(top = 4.dp)) { Text("Forget saved axis") }
             }
             Divider()
-            Header("Location")
             val place = s.place
             val manual = st.manualLat != null && st.manualLon != null
-            Text(
-                when {
-                    manual -> "Set by hand"
-                    place == null -> "Waiting for GPS"
-                    else -> "From GPS"
-                },
-                style = MaterialTheme.typography.bodyMedium, color = p.dim,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Header("Location")
+                Spacer(Modifier.weight(1f))
+                // Back to GPS (and a fresh fix), dropping any location typed in by hand.
+                // Solid while GPS supplies the location, hollow and dim when typed in by hand.
+                IconButton({ a.update { it.copy(manualLat = null, manualLon = null) }; a.useGps() }, Modifier.semantics { contentDescription = "Use GPS" }) {
+                    LocationGlyph(if (manual) p.dim else p.ink, live = !manual && place?.fromGps == true)
+                }
+            }
             // The fields always show the location in use; edit them to override GPS.
             fun fmt(v: Double?) = v?.let { String.format(Locale.US, "%.4f", it) } ?: ""
             var lat by remember(place) { mutableStateOf(fmt(place?.lat)) }
@@ -111,28 +101,15 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             val la = lat.replace(',', '.').toDoubleOrNull(); val lo = lon.replace(',', '.').toDoubleOrNull()
             val valid = la != null && lo != null && la in -90.0..90.0 && lo in -180.0..180.0
             val edited = lat != fmt(place?.lat) || lon != fmt(place?.lon)
-            if (edited || manual) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (edited) OutlinedButton({ a.update { it.copy(manualLat = la, manualLon = lo) } }, enabled = valid) { Text("Use these") }
-                OutlinedButton({ a.update { it.copy(manualLat = null, manualLon = null) }; a.useGps() }) { Text("Use GPS") }
-            }
-            Divider()
-            Header("Feedback and display")
-            Toggle("Vibrate while adjusting", st.haptics) { v -> a.update { it.copy(haptics = v) } }
-            Toggle("Tone while adjusting", st.sound) { v -> a.update { it.copy(sound = v) } }
-            Toggle("Red night mode", st.redNight) { v -> a.update { it.copy(redNight = v) } }
-            Toggle("Dim the screen", st.dimScreen) { v -> a.update { it.copy(dimScreen = v) } }
+            if (edited) OutlinedButton({ a.update { it.copy(manualLat = la, manualLon = lo) } }, Modifier.padding(top = 8.dp), enabled = valid) { Text("Use these") }
             Divider()
             Header("Testing")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.kind == SourceKind.CAMERA) OutlinedButton(a.useSimulator) { Text("Try a simulated sky") }
                 else OutlinedButton(a.useCamera) { Text("Use the camera") }
-                OutlinedButton(a.replay) { Text("Replay a session") }
                 OutlinedButton(a.saveSession, enabled = s.snapshot != null) { Text("Save session") }
             }
-            Text(
-                "PoleFaster ${BuildConfig.VERSION_NAME} · Star data: ESA Hipparcos",
-                style = MaterialTheme.typography.bodyMedium, color = p.faint, modifier = Modifier.padding(vertical = 20.dp),
-            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

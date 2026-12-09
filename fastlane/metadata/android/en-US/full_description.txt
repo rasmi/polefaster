@@ -1,6 +1,6 @@
 PoleFaster polar-aligns your telescope mount with a QHY PoleMaster camera plugged into your phone.
 
-It recognises the stars around the pole automatically, finds your mount's RA axis from a single rotation, and then tells you which bolt to turn and how far, with haptic ticks that speed up as you get closer. Most alignments take under three minutes.
+It recognises the stars around the pole automatically, finds your mount's RA axis from a single rotation, and then tells you which bolt to turn and how far, with ticks and a tone that speed up as you get closer. Most alignments take under three minutes.
 
 * No star picking or template rotating
 * Northern and southern hemispheres

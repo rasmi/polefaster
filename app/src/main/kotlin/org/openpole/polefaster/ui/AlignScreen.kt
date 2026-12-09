@@ -39,8 +39,7 @@ fun AlignScreen(
     steps: StepActions,
     onTap: (Double, Double) -> Unit,
     onChartMove: (Double, Double, Double) -> Unit,
-    onInfo: () -> Unit,
-    onSettings: () -> Unit,
+    bar: BarActions,
 ) {
     val transform = remember { ViewTransform() }
     val tap: (Double, Double) -> Unit = { x, y -> if (s.manual?.stage == ManualStage.TAP_STAR) onTap(x, y) }
@@ -61,18 +60,25 @@ fun AlignScreen(
         ) {
             StepCard(s, steps, Modifier.widthIn(max = 560.dp).fillMaxWidth().edged())
         }
-        TopBar(s, onInfo, onSettings, Modifier.safeDrawingPadding().edged())
+        TopBar(s, bar, Modifier.safeDrawingPadding().edged())
     }
 }
 
+/** What the buttons along the top do. */
+class BarActions(val info: () -> Unit, val settings: () -> Unit, val night: () -> Unit, val sound: () -> Unit)
+
 @Composable
-private fun TopBar(s: UiState, onInfo: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun TopBar(s: UiState, a: BarActions, modifier: Modifier) {
     val p = LocalPalette.current
     Row(modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         // No status chip: the card already says when the camera isn't streaming.
         Box(Modifier.weight(1f))
-        RoundButton("How it works", onInfo) { InfoGlyph(p.sky) }
+        RoundToggle("Sound", s.settings.sound, a.sound) { SoundGlyph(p.sky, s.settings.sound) }
         Box(Modifier.width(10.dp))
-        RoundButton("Settings", onSettings) { TuneGlyph(p.sky) }
+        RoundToggle("Night mode", s.settings.redNight, a.night) { MoonGlyph(p.sky, s.settings.redNight) }
+        Box(Modifier.width(10.dp))
+        RoundButton("How it works", a.info) { InfoGlyph(p.sky) }
+        Box(Modifier.width(10.dp))
+        RoundButton("Settings", a.settings) { TuneGlyph(p.sky) }
     }
 }

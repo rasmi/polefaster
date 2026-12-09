@@ -26,8 +26,8 @@ It works fully offline and needs no Google Play Services.
   axis. It is saved for later nights.
 - **Guiding.** The error between the axis and the pole is split into
   altitude and azimuth using your location (from GPS via Android's own
-  location service, or typed in), updated with every frame, with haptic
-  ticks that speed up as you close in.
+  location service, or typed in), updated with every frame, with ticks
+  and a tone that speed up as you close in.
 
 If the sky can't be recognised (haze, bright moon), a manual mode uses three
 taps on one star for the axis and a catalog star chart that you line up by hand.
@@ -66,8 +66,8 @@ sessions into `app/build/screenshots`.
 
 Settings → *Try a simulated sky* runs the whole flow on a simulated, badly
 aligned mount, with buttons to rotate RA and turn the bolts. Settings →
-*Save this session* writes the recent frames and log to a file you can
-share; *Replay a saved session* plays one back. The core tests run whole
+*Save session* writes the recent frames and log to a file you can share.
+The core tests run whole
 simulated sessions in both hemispheres and check the final error against the
 simulator's ground truth.
 

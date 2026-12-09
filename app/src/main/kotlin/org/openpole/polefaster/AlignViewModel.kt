@@ -3,7 +3,6 @@ package org.openpole.polefaster
 import android.os.SystemClock
 
 import android.app.Application
-import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,7 +30,6 @@ import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.session.SessionFile
 import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.sky.Catalog
-import org.openpole.polefaster.sources.ReplaySource
 import org.openpole.polefaster.ui.FrameImage
 import org.openpole.polefaster.sources.SimulatedSource
 import org.openpole.polefaster.usb.FrameSource
@@ -45,7 +43,7 @@ import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.max
 
-enum class SourceKind { CAMERA, SIMULATOR, REPLAY }
+enum class SourceKind { CAMERA, SIMULATOR }
 
 enum class ManualStage { TAP_STAR, MATCH_CHART, ADJUST }
 
@@ -125,7 +123,6 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun engineConfig(s: UiState) = EngineConfig(
         thresholdArcmin = s.settings.thresholdArcmin,
-        aimTruePole = s.settings.aimTruePole,
         latDeg = s.place?.lat, lonDeg = s.place?.lon,
         savedAxis = if (s.kind == SourceKind.CAMERA) s.settings.savedAxis else null,
     )
@@ -174,7 +171,6 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         switchTo(SimulatedSource(catalog, p.lat, p.lon, viewModelScope), SourceKind.SIMULATOR)
     }
 
-    fun replay(uri: Uri) = switchTo(ReplaySource(getApplication(), uri, viewModelScope), SourceKind.REPLAY)
 
     val simulator: SimulatedSource? get() = source as? SimulatedSource
 
@@ -219,7 +215,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         val e = engine ?: return
         val snap = e.process(frame)
         val st = _ui.value
-        if (st.settings.autoExposure && st.kind != SourceKind.REPLAY) {
+        if (st.settings.autoExposure) {
             if (ae.update(snap.detection, frame.exposureUs, frame.gain, snap.solution != null)) s.setExposure(ae.exposureMs, ae.gain)
         }
         // Remember a newly measured axis for this camera and mount.
@@ -239,7 +235,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
                 unsolvedSeconds = unsolved,
             )
         }
-        if (snap.phase == Phase.DONE && lastPhase != Phase.DONE && st.settings.haptics) feedback.success()
+        if (snap.phase == Phase.DONE && lastPhase != Phase.DONE) feedback.success()
         lastPhase = snap.phase
     }
 
@@ -369,8 +365,8 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
             val s = st.snapshot
             val g = st.manual?.guidance ?: s?.guidance
             val active = g != null && (st.manual?.stage == ManualStage.ADJUST || (s?.phase == Phase.ADJUST && s.guidanceSteady))
-            if (active && (st.settings.haptics || st.settings.sound)) {
-                if (st.settings.haptics) feedback.tick()
+            if (active) {
+                feedback.tick()
                 if (st.settings.sound) withContext(Dispatchers.Default) { feedback.beep(g.totalArcmin, st.settings.thresholdArcmin) }
                 delay(feedback.intervalMs(g.totalArcmin))
             } else {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,3 +40,8 @@ fun RoundButton(description: String, onClick: () -> Unit, content: @Composable (
     val p = LocalPalette.current
     IconButton(onClick, Modifier.semantics { contentDescription = description }) { content() }
 }
+
+/** An on/off icon button; the icon itself shows the state. */
+@Composable
+fun RoundToggle(description: String, on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) =
+    IconToggleButton(on, { onClick() }, Modifier.semantics { contentDescription = description }) { content() }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openpole.polefaster.ui.AlignScreen
+import org.openpole.polefaster.ui.BarActions
 import org.openpole.polefaster.ui.GuideScreen
 import org.openpole.polefaster.ui.PoleFasterTheme
 import org.openpole.polefaster.ui.SettingsActions
@@ -27,10 +28,6 @@ class MainActivity : ComponentActivity() {
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) vm.refreshLocation()
-    }
-
-    private val openSession = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.replay(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +51,6 @@ class MainActivity : ComponentActivity() {
             useGps = ::askLocation,
             useSimulator = { vm.useSimulator(); vm.showSettings(false) },
             useCamera = { vm.useCamera(); vm.showSettings(false) },
-            replay = { openSession.launch(arrayOf("*/*")); vm.showSettings(false) },
             saveSession = vm::saveSession,
             forgetAxis = vm::remeasureAxis,
             close = { vm.showSettings(false) },
@@ -62,10 +58,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val s by vm.ui.collectAsStateWithLifecycle()
-            LaunchedEffect(s.settings.dimScreen) {
-                window.attributes = window.attributes.apply {
-                    screenBrightness = if (s.settings.dimScreen) 0.12f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
+            // Always dim, to keep dark-adapted eyes dark-adapted.
+            LaunchedEffect(Unit) {
+                window.attributes = window.attributes.apply { screenBrightness = 0.12f }
             }
             LaunchedEffect(s.savedSession) {
                 val f = s.savedSession ?: return@LaunchedEffect
@@ -84,7 +79,11 @@ class MainActivity : ComponentActivity() {
                     AlignScreen(
                         s, steps,
                         onTap = vm::manualTap, onChartMove = vm::moveChart,
-                        onInfo = { vm.showGuide(true) }, onSettings = { vm.showSettings(true) },
+                        bar = BarActions(
+                            info = { vm.showGuide(true) }, settings = { vm.showSettings(true) },
+                            night = { vm.updateSettings { it.copy(redNight = !it.redNight) } },
+                            sound = { vm.updateSettings { it.copy(sound = !it.sound) } },
+                        ),
                     )
                     if (s.showSettings) SettingsSheet(s, settings)
                 }

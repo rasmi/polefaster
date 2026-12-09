@@ -9,11 +9,8 @@ data class AppSettings(
     val exposureMs: Int = 1000,
     val gain: Int = 50,
     val thresholdArcmin: Double = 2.0,
-    val aimTruePole: Boolean = false,
-    val haptics: Boolean = true,
-    val sound: Boolean = false,
+    val sound: Boolean = true,
     val redNight: Boolean = true,
-    val dimScreen: Boolean = true,
     /** Manual location, which overrides GPS. */
     val manualLat: Double? = null,
     val manualLon: Double? = null,
@@ -34,11 +31,8 @@ class SettingsStore(context: Context) {
             exposureMs = getInt("exposureMs", 1000),
             gain = getInt("gain", 50),
             thresholdArcmin = dbl("threshold") ?: 2.0,
-            aimTruePole = getBoolean("aimTruePole", false),
-            haptics = getBoolean("haptics", true),
-            sound = getBoolean("sound", false),
+            sound = getBoolean("sound", true),
             redNight = getBoolean("redNight", true),
-            dimScreen = getBoolean("dimScreen", true),
             manualLat = dbl("manualLat"), manualLon = dbl("manualLon"),
             savedAxis = axis,
             guideSeen = getBoolean("guideSeen", false),
@@ -51,11 +45,8 @@ class SettingsStore(context: Context) {
             putInt("exposureMs", s.exposureMs)
             putInt("gain", s.gain)
             putString("threshold", s.thresholdArcmin.toString())
-            putBoolean("aimTruePole", s.aimTruePole)
-            putBoolean("haptics", s.haptics)
             putBoolean("sound", s.sound)
             putBoolean("redNight", s.redNight)
-            putBoolean("dimScreen", s.dimScreen)
             fun d(k: String, v: Double?) { if (v == null) remove(k) else putString(k, v.toString()) }
             d("manualLat", s.manualLat); d("manualLon", s.manualLon)
             val a = s.savedAxis
