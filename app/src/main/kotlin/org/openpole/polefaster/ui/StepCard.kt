@@ -1,5 +1,15 @@
 package org.openpole.polefaster.ui
 
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -11,6 +21,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +50,8 @@ import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
 import org.openpole.polefaster.usb.SourceState
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 /** What the step card can ask the screen to do. */
@@ -258,6 +272,7 @@ private fun ManualBody(s: UiState, a: StepActions) {
     }
 }
 
+/** The simulated mount's controls, always on one row, with a quiet note at the bottom. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SimControls(s: UiState, a: StepActions) {
@@ -265,15 +280,60 @@ private fun SimControls(s: UiState, a: StepActions) {
     val err = s.manual?.guidance?.totalArcmin ?: s.snapshot?.guidance?.totalArcmin ?: 30.0
     val step = (err * 0.4).coerceIn(0.5, 20.0)
     Column(Modifier.padding(top = 14.dp)) {
-        Text("Simulated mount", style = MaterialTheme.typography.bodyMedium, color = p.sky)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton({ a.simRotate(30.0) }) { Text("Rotate RA 30°") }
-            TextButton({ a.simBolts(step, 0.0) }) { Text("Alt ▲") }
-            TextButton({ a.simBolts(-step, 0.0) }) { Text("Alt ▼") }
-            TextButton({ a.simBolts(0.0, -step) }) { Text("Az ◀") }
-            TextButton({ a.simBolts(0.0, step) }) { Text("Az ▶") }
+        // Wraps only on a very narrow screen.
+        FlowRow(verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            SimKey("Rotate RA 30°", { a.simRotate(30.0) }) { c -> rotateGlyph(c) }
+            Spacer(Modifier.width(14.dp))
+            Text("Alt", style = MaterialTheme.typography.titleMedium, color = p.sky, modifier = Modifier.padding(end = 2.dp))
+            SimKey("Alt up", { a.simBolts(step, 0.0) }) { c -> triangle(c, 0f) }
+            SimKey("Alt down", { a.simBolts(-step, 0.0) }) { c -> triangle(c, 180f) }
+            Spacer(Modifier.width(14.dp))
+            Text("Az", style = MaterialTheme.typography.titleMedium, color = p.sky, modifier = Modifier.padding(end = 2.dp))
+            SimKey("Az left", { a.simBolts(0.0, -step) }) { c -> triangle(c, 270f) }
+            SimKey("Az right", { a.simBolts(0.0, step) }) { c -> triangle(c, 90f) }
         }
+        Text("Simulated mount", style = MaterialTheme.typography.labelMedium, color = p.sky.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
     }
+}
+
+/** A small key with a drawn glyph. */
+@Composable
+private fun SimKey(description: String, onClick: () -> Unit, glyph: DrawScope.(androidx.compose.ui.graphics.Color) -> Unit) {
+    val c = LocalPalette.current.sky
+    OutlinedButton(
+        onClick, Modifier.padding(start = 6.dp).size(42.dp, 38.dp).semantics { contentDescription = description },
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = c), border = BorderStroke(1.dp, c),
+    ) {
+        Canvas(Modifier.size(16.dp)) { glyph(c) }
+    }
+}
+
+/** A triangle pointing [degrees] clockwise from up. */
+private fun DrawScope.triangle(c: androidx.compose.ui.graphics.Color, degrees: Float) {
+    val k = size.width * 0.15f
+    rotate(degrees) {
+        drawPath(Path().apply { moveTo(size.width / 2, k); lineTo(size.width - k, size.height - k * 1.3f); lineTo(k, size.height - k * 1.3f); close() }, c)
+    }
+}
+
+/** A circular arrow: most of a ring, with a head at its end. */
+private fun DrawScope.rotateGlyph(c: androidx.compose.ui.graphics.Color) {
+    val w = size.width * 0.13f
+    val r = size.width / 2 - w
+    drawArc(c, startAngle = -60f, sweepAngle = 290f, useCenter = false, topLeft = Offset(w, w), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
+    // The head sits at the arc's end, pointing on clockwise.
+    val a = Math.toRadians(-60.0 + 290.0)
+    val tip = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat())
+    val along = Offset(-sin(a).toFloat(), cos(a).toFloat()) // clockwise tangent
+    val out = Offset(cos(a).toFloat(), sin(a).toFloat())
+    val h = w * 2.6f
+    drawPath(Path().apply {
+        moveTo(tip.x + along.x * h * 0.9f, tip.y + along.y * h * 0.9f)
+        lineTo(tip.x + out.x * h * 0.75f, tip.y + out.y * h * 0.75f)
+        lineTo(tip.x - out.x * h * 0.75f, tip.y - out.y * h * 0.75f)
+        close()
+    }, c)
 }
 
 fun formatArcmin(a: Double): String {
