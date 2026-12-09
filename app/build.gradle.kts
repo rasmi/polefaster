@@ -56,7 +56,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g" }
+            all {
+                it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g"
+                // The screenshots are an output, so a cached test run brings them back too.
+                it.outputs.dir(layout.buildDirectory.dir("screenshots")).withPropertyName("screenshots")
+            }
         }
     }
     // F-Droid rejects the encrypted dependency block Google Play uses.
