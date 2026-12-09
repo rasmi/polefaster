@@ -91,23 +91,30 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             Divider()
             Header("Location")
             val place = s.place
+            val manual = st.manualLat != null && st.manualLon != null
             Text(
                 when {
-                    place == null -> "Not set"
-                    else -> String.format(Locale.US, "%.3f°, %.3f° (%s)", place.lat, place.lon, if (st.manualLat != null) "manual" else if (s.gpsFix) "GPS" else "last GPS fix")
+                    manual -> "Set by hand"
+                    place == null -> "Waiting for GPS"
+                    s.gpsFix -> "From GPS"
+                    else -> "Last GPS fix"
                 },
-                style = MaterialTheme.typography.bodyLarge, color = p.dim,
+                style = MaterialTheme.typography.bodyMedium, color = p.dim,
             )
-            var lat by remember { mutableStateOf(st.manualLat?.toString() ?: "") }
-            var lon by remember { mutableStateOf(st.manualLon?.toString() ?: "") }
+            // The fields always show the location in use; edit them to override GPS.
+            fun fmt(v: Double?) = v?.let { String.format(Locale.US, "%.4f", it) } ?: ""
+            var lat by remember(place) { mutableStateOf(fmt(place?.lat)) }
+            var lon by remember(place) { mutableStateOf(fmt(place?.lon)) }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(lat, { lat = it }, Modifier.weight(1f), label = { Text("Latitude") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(lon, { lon = it }, Modifier.weight(1f), label = { Text("Longitude") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
-            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val la = lat.replace(',', '.').toDoubleOrNull(); val lo = lon.replace(',', '.').toDoubleOrNull()
-                OutlinedButton({ a.update { it.copy(manualLat = la, manualLon = lo) } }, enabled = la != null && lo != null && la in -90.0..90.0 && lo in -180.0..180.0) { Text("Use these") }
-                OutlinedButton({ lat = ""; lon = ""; a.update { it.copy(manualLat = null, manualLon = null) }; a.useGps() }) { Text("Use GPS") }
+            val la = lat.replace(',', '.').toDoubleOrNull(); val lo = lon.replace(',', '.').toDoubleOrNull()
+            val valid = la != null && lo != null && la in -90.0..90.0 && lo in -180.0..180.0
+            val edited = lat != fmt(place?.lat) || lon != fmt(place?.lon)
+            if (edited || manual) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (edited) OutlinedButton({ a.update { it.copy(manualLat = la, manualLon = lo) } }, enabled = valid) { Text("Use these") }
+                OutlinedButton({ a.update { it.copy(manualLat = null, manualLon = null) }; a.useGps() }) { Text("Use GPS") }
             }
             Divider()
             Header("Feedback and display")

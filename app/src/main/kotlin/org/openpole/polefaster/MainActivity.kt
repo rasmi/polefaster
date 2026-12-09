@@ -25,8 +25,8 @@ import org.openpole.polefaster.ui.StepActions
 class MainActivity : ComponentActivity() {
     private val vm: AlignViewModel by viewModels()
 
-    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.refreshLocation()
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) vm.refreshLocation()
     }
 
     private val openSession = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         intent?.let { if (it.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) vm.onUsbIntent(it) }
+        // Location turns the error into altitude and azimuth: ask for it up front.
+        if (savedInstanceState == null) askLocation()
 
         val steps = StepActions(
             useSimulator = vm::useSimulator, useCamera = vm::useCamera,
@@ -76,7 +78,7 @@ class MainActivity : ComponentActivity() {
             PoleFasterTheme(night = s.settings.redNight) {
                 if (s.showGuide) {
                     BackHandler { vm.showGuide(false) }
-                    GuideScreen(needsLocation = !vm.hasLocationPermission(), onAllowLocation = ::askLocation, onClose = { vm.showGuide(false) })
+                    GuideScreen(onClose = { vm.showGuide(false) })
                 } else {
                     AlignScreen(
                         s, steps,
@@ -90,7 +92,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askLocation() {
-        if (vm.hasLocationPermission()) vm.refreshLocation() else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (vm.hasLocationPermission()) vm.refreshLocation() else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
     override fun onNewIntent(intent: Intent) {

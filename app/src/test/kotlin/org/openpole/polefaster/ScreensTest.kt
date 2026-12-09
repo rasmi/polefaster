@@ -80,7 +80,7 @@ class ScreensTest {
         shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
         shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
         shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
-        shot("7-guide") { PoleFasterTheme(true) { GuideScreen(true, {}, {}) } }
+        shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
         shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, { _, _ -> }, { _, _, _ -> }, {}, {}) } }
     }
 

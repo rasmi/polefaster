@@ -138,7 +138,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Lifecycle and sources ----
 
-    fun onStart() { started = true; source.start() }
+    fun onStart() { started = true; source.start(); refreshLocation() }
 
     fun onStop() { started = false; source.stop() }
 

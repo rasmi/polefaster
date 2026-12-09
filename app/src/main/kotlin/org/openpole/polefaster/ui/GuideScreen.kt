@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 
 /** The one-screen first-run guide, also behind the ⓘ button. */
 @Composable
-fun GuideScreen(needsLocation: Boolean, onAllowLocation: () -> Unit, onClose: () -> Unit) {
+fun GuideScreen(onClose: () -> Unit) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -50,12 +50,7 @@ fun GuideScreen(needsLocation: Boolean, onAllowLocation: () -> Unit, onClose: ()
             Step(2, "Rotate RA about 60° when asked, so it can find the mount's axis.")
             Step(3, "Turn the altitude and azimuth bolts as the arrows show until it turns green.")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (needsLocation) {
-                    OutlinedButton(onAllowLocation, colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink)) { Text("Use my location") }
-                }
-                Button(onClose, colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = Color.Black)) { Text("Start") }
-            }
+            Button(onClose, colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = Color.Black)) { Text("Start") }
         }
     }
 }
