@@ -9,7 +9,6 @@ data class AppSettings(
     val exposureMs: Int = 1000,
     val gain: Int = 50,
     val thresholdArcmin: Double = 2.0,
-    val sound: Boolean = true,
     val redNight: Boolean = true,
     /** Manual location, which overrides GPS. */
     val manualLat: Double? = null,
@@ -31,7 +30,6 @@ class SettingsStore(context: Context) {
             exposureMs = getInt("exposureMs", 1000),
             gain = getInt("gain", 50),
             thresholdArcmin = dbl("threshold") ?: 2.0,
-            sound = getBoolean("sound", true),
             redNight = getBoolean("redNight", true),
             manualLat = dbl("manualLat"), manualLon = dbl("manualLon"),
             savedAxis = axis,
@@ -45,7 +43,6 @@ class SettingsStore(context: Context) {
             putInt("exposureMs", s.exposureMs)
             putInt("gain", s.gain)
             putString("threshold", s.thresholdArcmin.toString())
-            putBoolean("sound", s.sound)
             putBoolean("redNight", s.redNight)
             fun d(k: String, v: Double?) { if (v == null) remove(k) else putString(k, v.toString()) }
             d("manualLat", s.manualLat); d("manualLon", s.manualLon)

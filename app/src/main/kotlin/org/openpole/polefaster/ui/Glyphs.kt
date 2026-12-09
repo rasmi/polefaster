@@ -48,29 +48,6 @@ fun MoonGlyph(color: Color, on: Boolean, size: Dp = 24.dp) = Canvas(Modifier.siz
     if (on) drawPath(moon, color) else drawPath(moon, color, style = Stroke(s * 0.08f, join = StrokeJoin.Round))
 }
 
-/** Sound: a speaker with waves while on, crossed out while off. */
-@Composable
-fun SoundGlyph(color: Color, on: Boolean, size: Dp = 24.dp) = Canvas(Modifier.size(size)) {
-    val s = this.size.minDimension
-    val w = s * 0.08f
-    val speaker = Path().apply {
-        moveTo(s * 0.12f, s * 0.38f); lineTo(s * 0.27f, s * 0.38f); lineTo(s * 0.46f, s * 0.2f)
-        lineTo(s * 0.46f, s * 0.8f); lineTo(s * 0.27f, s * 0.62f); lineTo(s * 0.12f, s * 0.62f); close()
-    }
-    drawPath(speaker, color, style = Stroke(w, join = StrokeJoin.Round))
-    if (on) {
-        for (r in listOf(0.16f, 0.3f)) {
-            drawArc(
-                color, -45f, 90f, false, Offset(s * (0.5f - r), s * (0.5f - r)), Size(2 * r * s, 2 * r * s),
-                style = Stroke(w, cap = StrokeCap.Round),
-            )
-        }
-    } else {
-        drawLine(color, Offset(s * 0.62f, s * 0.39f), Offset(s * 0.84f, s * 0.61f), w, StrokeCap.Round)
-        drawLine(color, Offset(s * 0.84f, s * 0.39f), Offset(s * 0.62f, s * 0.61f), w, StrokeCap.Round)
-    }
-}
-
 /** "Use my location": a ring with a dot and four ticks. */
 @Composable
 fun LocationGlyph(color: Color, live: Boolean = true, size: Dp = 24.dp) = Canvas(Modifier.size(size)) {

@@ -13,6 +13,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.BufferOverflow
@@ -90,6 +92,9 @@ enum class LocationStatus { OK, NOT_ALLOWED, OFF }
 /** A fix older than this may be from somewhere else. */
 private const val LOCATION_MAX_AGE_MS = 10 * 60_000L
 /** How long to wait for a fix before offering to type the location in. */
+/** A change in the gap counts as better or worse past this much, or this share of it, whichever is more. */
+private const val CUE_NOISE_ARCMIN = 0.1
+private const val CUE_NOISE_FRACTION = 0.03
 private const val LOCATION_SLOW_MS = 10_000L
 private const val AE_START_MS = 1000
 private const val AE_START_GAIN = 50
@@ -261,7 +266,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
                 unsolvedSeconds = unsolved,
             )
         }
-        if (snap.phase == Phase.DONE && lastPhase != Phase.DONE) feedback.success()
+        if (snap.phase == Phase.DONE && lastPhase != Phase.DONE) viewModelScope.launch(Dispatchers.Default) { feedback.arrived() }
         // Each measured axis goes into the session log, so measurements can be compared.
         if (snap.phase == Phase.ADJUST && lastPhase == Phase.AXIS) {
             engine?.axis?.let { a -> note("axis: measured at ${"%.2f".format(a.x)}, ${"%.2f".format(a.y)} px after turning ${"%.1f".format(snap.rotationDeg)}°") }
@@ -374,11 +379,8 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Settings ----
 
     fun updateSettings(block: (AppSettings) -> AppSettings) {
-        val old = _ui.value.settings
-        val s = block(old)
+        val s = block(_ui.value.settings)
         store.save(s)
-        // Turning the tone on plays one beep, so it is clear it works and how loud it is.
-        if (s.sound && !old.sound) viewModelScope.launch(Dispatchers.Default) { feedback.beep(10.0, s.thresholdArcmin) }
         _ui.update { it.copy(settings = s, place = s.place(gps)) }
         val cfg = engineConfig(_ui.value)
         viewModelScope.launch(worker) { engine?.updateConfig(cfg) }
@@ -394,18 +396,24 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Haptics and sound ----
 
+    /**
+     * After each frame while adjusting: did the gap shrink or grow since the last cue? Changes
+     * smaller than the noise wait and add up, so a slow turn still counts once it is clear.
+     */
     private suspend fun feedbackLoop() {
-        while (true) {
-            val st = _ui.value
+        var last: Double? = null
+        _ui.map { st ->
             val s = st.snapshot
             val g = st.manual?.guidance ?: s?.guidance
-            val active = g?.altArcmin != null && (st.manual?.stage == ManualStage.ADJUST || (s?.phase == Phase.ADJUST && s.guidanceSteady))
-            if (active) {
-                feedback.tick()
-                if (st.settings.sound) withContext(Dispatchers.Default) { feedback.beep(g!!.totalArcmin, st.settings.thresholdArcmin) }
-                delay(feedback.intervalMs(g!!.totalArcmin))
-            } else {
-                delay(300)
+            val active = g?.altArcmin != null && (st.manual?.stage == ManualStage.ADJUST || s?.phase == Phase.ADJUST)
+            if (active) g!!.totalArcmin else null
+        }.distinctUntilChanged().collect { err ->
+            val prev = last
+            if (err == null || prev == null) { last = err; return@collect }
+            val noise = max(CUE_NOISE_ARCMIN, err * CUE_NOISE_FRACTION)
+            when {
+                prev - err > noise -> { last = err; withContext(Dispatchers.Default) { feedback.better() } }
+                err - prev > noise -> { last = err; withContext(Dispatchers.Default) { feedback.worse() } }
             }
         }
     }

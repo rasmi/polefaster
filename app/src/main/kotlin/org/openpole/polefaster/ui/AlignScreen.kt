@@ -78,7 +78,7 @@ fun AlignScreen(
 }
 
 /** What the buttons along the top do. */
-class BarActions(val info: () -> Unit, val settings: () -> Unit, val night: () -> Unit, val sound: () -> Unit)
+class BarActions(val info: () -> Unit, val settings: () -> Unit, val night: () -> Unit)
 
 @Composable
 private fun TopBar(s: UiState, a: BarActions, modifier: Modifier) {
@@ -86,8 +86,6 @@ private fun TopBar(s: UiState, a: BarActions, modifier: Modifier) {
     Row(modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         // No status chip: the card already says when the camera isn't streaming.
         Box(Modifier.weight(1f))
-        RoundToggle("Sound", s.settings.sound, a.sound) { SoundGlyph(p.sky, s.settings.sound) }
-        Box(Modifier.width(10.dp))
         RoundToggle("Night mode", s.settings.redNight, a.night) { MoonGlyph(p.sky, s.settings.redNight) }
         Box(Modifier.width(10.dp))
         RoundButton("How it works", a.info) { InfoGlyph(p.sky) }

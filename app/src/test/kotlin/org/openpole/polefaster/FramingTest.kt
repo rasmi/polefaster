@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 class FramingTest {
     @get:Rule val rule = createComposeRule()
     private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
-    private val bar = BarActions({}, {}, {}, {})
+    private val bar = BarActions({}, {}, {})
 
     private fun state(s: Snapshot, f: Frame, place: Place) = UiState(
         kind = SourceKind.SIMULATOR,

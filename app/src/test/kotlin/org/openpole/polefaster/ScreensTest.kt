@@ -81,7 +81,7 @@ class ScreensTest {
         shot("3-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false).let { it.copy(settings = it.settings.copy(sound = false)) }, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
         shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
         shot("10-settings") { PoleFasterTheme(true) { settings(state(adjust.first, adjust.second)) } }
@@ -125,7 +125,7 @@ class ScreensTest {
     }
 
     private val settingsNoop = SettingsActions({}, {}, {}, {}, {}, {}, {})
-    private val bar = BarActions({}, {}, {}, {})
+    private val bar = BarActions({}, {}, {})
 
     @Composable
     private fun settings(s: UiState) = SettingsSheet(s, settingsNoop)

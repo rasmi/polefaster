@@ -92,7 +92,6 @@ class MainActivity : ComponentActivity() {
                         bar = BarActions(
                             info = { vm.showGuide(true) }, settings = { vm.showSettings(true) },
                             night = { vm.updateSettings { it.copy(redNight = !it.redNight) } },
-                            sound = { vm.updateSettings { it.copy(sound = !it.sound) } },
                         ),
                     )
                     if (s.showSettings) SettingsSheet(s, settings)
