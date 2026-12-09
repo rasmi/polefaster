@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.openpole.polefaster.ManualStage
 import org.openpole.polefaster.SourceKind
+import org.openpole.polefaster.LocationStatus
 import org.openpole.polefaster.UiState
 import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
@@ -50,6 +51,8 @@ class StepActions(
     val remeasureAxis: () -> Unit,
     val restart: () -> Unit,
     val openSettings: () -> Unit,
+    /** Asks for location permission, or opens the settings to switch location on. */
+    val fixLocation: () -> Unit,
     val simRotate: (Double) -> Unit,
     val simBolts: (Double, Double) -> Unit,
 )
@@ -106,7 +109,7 @@ private fun CardBody(s: UiState, a: StepActions) {
             SourceState.NeedsPermission -> Title("Allow USB access")
             SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> {
                 // The simulated sky is the sky where you are, so it waits for a location.
-                if (s.kind == SourceKind.SIMULATOR && s.place == null) WaitingForLocation(a) else {
+                if (s.kind == SourceKind.SIMULATOR && s.place == null) WaitingForLocation(s, a) else {
                     Title("Connecting…")
                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp), color = LocalPalette.current.sky, trackColor = LocalPalette.current.faint)
                 }
@@ -149,7 +152,7 @@ private fun CardBody(s: UiState, a: StepActions) {
             val noPlace = g != null && g.altArcmin == null && g.totalArcmin >= s.settings.thresholdArcmin
             when {
                 g == null -> Title("Adjust the bolts")
-                noPlace -> WaitingForLocation(a)
+                noPlace -> WaitingForLocation(s, a)
                 else -> Readout(g, s.settings.thresholdArcmin)
             }
             if (snap.usingSavedAxis) Actions {
@@ -173,9 +176,22 @@ private fun CardBody(s: UiState, a: StepActions) {
 }
 
 @Composable
-private fun WaitingForLocation(a: StepActions) {
-    Title("Waiting for location…")
-    Actions { Secondary("Type it in", a.openSettings) }
+private fun WaitingForLocation(s: UiState, a: StepActions) {
+    when (s.locationStatus) {
+        LocationStatus.NOT_ALLOWED -> {
+            Title("Allow location")
+            Actions { Primary("Allow", a.fixLocation); Secondary("Type it in", a.openSettings) }
+        }
+        LocationStatus.OFF -> {
+            Title("Turn on location")
+            Actions { Primary("Turn on", a.fixLocation); Secondary("Type it in", a.openSettings) }
+        }
+        LocationStatus.OK -> {
+            Title("Waiting for location…")
+            // Usually a fix comes within seconds; typing it in is offered only if it doesn't.
+            if (s.locationSlow) Actions { Secondary("Type it in", a.openSettings) }
+        }
+    }
 }
 
 private const val MIN_ROTATION_DEG = 30.0

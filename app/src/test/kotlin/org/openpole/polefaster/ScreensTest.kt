@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreensTest {
-    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
+    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val start = 1796360400000L
 
     private fun session(lat: Double = 52.0, lon: Double = 5.0, located: Boolean = true): List<Pair<Snapshot, Frame>> {
@@ -111,6 +111,9 @@ class ScreensTest {
         shot("3d-adjust-no-location") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = null), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         val waiting = UiState(kind = SourceKind.SIMULATOR, source = SourceState.Starting, settings = AppSettings(guideSeen = true))
         shot("8b-sim-waiting") { PoleFasterTheme(true) { AlignScreen(waiting, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("8b2-location-slow") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationSlow = true), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("8c-location-not-allowed") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.NOT_ALLOWED), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("8d-location-off") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.OFF), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
     }
 
     @Test

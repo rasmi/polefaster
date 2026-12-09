@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.launch
@@ -78,10 +79,18 @@ data class UiState(
     /** Seconds the sky has gone unsolved, for suggesting the manual mode. */
     val unsolvedSeconds: Int = 0,
     val savedSession: File? = null,
+    val locationStatus: LocationStatus = LocationStatus.OK,
+    /** Waiting for a location has gone on long enough to offer typing it in. */
+    val locationSlow: Boolean = false,
 )
 
+/** Why there may be no location: not allowed, or switched off for the device. */
+enum class LocationStatus { OK, NOT_ALLOWED, OFF }
+
 /** A fix older than this may be from somewhere else. */
-private const val LOCATION_MAX_AGE_MS = 30 * 60_000L
+private const val LOCATION_MAX_AGE_MS = 10 * 60_000L
+/** How long to wait for a fix before offering to type the location in. */
+private const val LOCATION_SLOW_MS = 10_000L
 private const val AE_START_MS = 1000
 private const val AE_START_GAIN = 50
 
@@ -119,6 +128,15 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         }
         attach(camera)
         viewModelScope.launch { feedbackLoop() }
+        viewModelScope.launch {
+            while (true) {
+                delay(1000)
+                if (started && gps == null) refreshLocation()
+                val slow = started && gps == null && locationJob?.isActive == true &&
+                    SystemClock.elapsedRealtime() - waitStartMs > LOCATION_SLOW_MS
+                if (slow != _ui.value.locationSlow) _ui.update { it.copy(locationSlow = slow) }
+            }
+        }
     }
 
     /** Where the sky is: the simulated sky's own place, or the user's. */
@@ -132,23 +150,30 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     private var gpsTimeMs = 0L
     private var locationJob: Job? = null
+    private var waitStartMs = 0L
 
     /**
-     * Gets a fresh fix, retrying until one arrives while the app is open. A fix older than
-     * [LOCATION_MAX_AGE_MS] is dropped first, so a position from somewhere else is never used.
+     * While the app is open without a fix, listens for one (and stops once it comes). A fix older
+     * than [LOCATION_MAX_AGE_MS] is dropped first, so a position from somewhere else is never used.
+     * Called on start, after a permission answer, and every couple of seconds while waiting, so
+     * switching location on is noticed.
      */
     fun refreshLocation() {
         if (gps != null && SystemClock.elapsedRealtime() - gpsTimeMs > LOCATION_MAX_AGE_MS) setGps(null)
-        if (locationJob?.isActive == true || !location.hasPermission()) return
+        val status = when {
+            !location.hasPermission() -> LocationStatus.NOT_ALLOWED
+            !location.enabled() -> LocationStatus.OFF
+            else -> LocationStatus.OK
+        }
+        if (status != _ui.value.locationStatus) _ui.update { it.copy(locationStatus = status) }
+        if (gps != null || !started || status != LocationStatus.OK || locationJob?.isActive == true) return
+        waitStartMs = SystemClock.elapsedRealtime()
         locationJob = viewModelScope.launch {
-            var fresh = false
-            while (!fresh) {
-                val p = location.fix()
-                if (p != null) { setGps(p); fresh = true } else delay(15_000)
-                if (!started) break
-            }
+            location.fixes(::note).firstOrNull()?.let { setGps(it) }
         }
     }
+
+    private fun note(line: String) = synchronized(log) { log.append("${System.currentTimeMillis()} $line\n") }
 
     private fun setGps(p: Place?) {
         gps = p
@@ -163,7 +188,8 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onStart() { started = true; source.start(); refreshLocation() }
 
-    fun onStop() { started = false; source.stop() }
+    // Leaving the app stops listening for a location; coming back starts again if there is none.
+    fun onStop() { started = false; source.stop(); locationJob?.cancel() }
 
     fun onUsbIntent(intent: android.content.Intent) = camera.onUsbIntent(intent)
 
@@ -247,12 +273,14 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
         recent.addLast(f)
         while (recent.size > 20) recent.removeFirst()
         val g = s.guidance
-        log.append("${f.timeMs} seq=${f.seq} exp=${f.exposureUs} gain=${f.gain} phase=${s.phase} stars=${s.detection.stars.size} ")
-            .append("bg=${"%.1f".format(s.detection.background)} matches=${s.solution?.matches?.size ?: 0} ")
-            .append("rms=${s.solution?.rmsPx?.let { "%.2f".format(it) } ?: "-"} solveMs=${s.solveMs} ")
-            .append("error=${g?.totalArcmin?.let { "%.2f".format(it) } ?: "-"} alt=${g?.altArcmin?.let { "%.2f".format(it) } ?: "-"} az=${g?.azArcmin?.let { "%.2f".format(it) } ?: "-"} ")
-            .append("problem=${s.problem ?: "-"}\n")
-        if (log.length > 400_000) log.delete(0, 100_000)
+        synchronized(log) {
+            log.append("${f.timeMs} seq=${f.seq} exp=${f.exposureUs} gain=${f.gain} phase=${s.phase} stars=${s.detection.stars.size} ")
+                .append("bg=${"%.1f".format(s.detection.background)} matches=${s.solution?.matches?.size ?: 0} ")
+                .append("rms=${s.solution?.rmsPx?.let { "%.2f".format(it) } ?: "-"} solveMs=${s.solveMs} ")
+                .append("error=${g?.totalArcmin?.let { "%.2f".format(it) } ?: "-"} alt=${g?.altArcmin?.let { "%.2f".format(it) } ?: "-"} az=${g?.azArcmin?.let { "%.2f".format(it) } ?: "-"} ")
+                .append("problem=${s.problem ?: "-"}\n")
+            if (log.length > 400_000) log.delete(0, 100_000)
+        }
     }
 
     /** Writes the recent frames and the log to a session file for sharing. */
@@ -264,7 +292,7 @@ class AlignViewModel(app: Application) : AndroidViewModel(app) {
             val st = _ui.value
             SessionFile.Writer(file.outputStream()).use { w ->
                 w.log(System.currentTimeMillis(), "PoleFaster ${BuildConfig.VERSION_NAME}, source ${st.kind}, place ${st.place}, settings ${st.settings.copy(savedAxis = null)}, axis ${engine?.axis}")
-                w.log(System.currentTimeMillis(), log.toString())
+                w.log(System.currentTimeMillis(), synchronized(log) { log.toString() })
                 recent.forEach { w.frame(it) }
             }
             _ui.update { it.copy(savedSession = file) }

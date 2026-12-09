@@ -1,6 +1,8 @@
 package org.openpole.polefaster
 
 import android.Manifest
+import android.net.Uri
+import android.provider.Settings
 import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.os.Bundle
@@ -26,8 +28,15 @@ import org.openpole.polefaster.ui.StepActions
 class MainActivity : ComponentActivity() {
     private val vm: AlignViewModel by viewModels()
 
+    /** Set while the card's "Allow" asks, so a refusal Android no longer shows a prompt for opens the app's settings. */
+    private var askedFromCard = false
+
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) vm.refreshLocation()
+        else if (askedFromCard && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+        askedFromCard = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +53,7 @@ class MainActivity : ComponentActivity() {
             startManual = vm::startManual, stopManual = vm::stopManual, undoTaps = vm::manualUndoTaps, chartMatched = vm::chartMatched,
             remeasureAxis = vm::remeasureAxis, restart = { vm.restart() },
             openSettings = { vm.showSettings(true) },
+            fixLocation = ::fixLocation,
             simRotate = { d -> vm.simulator?.sim?.rotateRa(d) }, simBolts = { alt, az -> vm.simulator?.sim?.adjust(alt, az) },
         )
         val settings = SettingsActions(
@@ -89,6 +99,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** From the card: ask for permission, or open the settings when location is off. */
+    private fun fixLocation() {
+        if (!vm.hasLocationPermission()) { askedFromCard = true; askLocation() }
+        else startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
     }
 
     private fun askLocation() {
