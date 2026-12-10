@@ -57,10 +57,11 @@ sessions into `app/build/screenshots`.
 
 | Module | What it is |
 |--------|------------|
-| `core` | Plain Kotlin/JVM: USB protocol and frame assembly, star detection, catalog, sky model, plate solver, axis fit, the alignment flow, a sky simulator and session recording. Tested on a laptop. |
+| `core` | Kotlin Multiplatform (JVM and WebAssembly): USB protocol and frame assembly, star detection, catalog, sky model, plate solver, axis fit, the alignment flow, a sky simulator and session recording. Tested on a laptop. |
 | `usb` | The PoleMaster driver for Android's USB host API, and the firmware build. |
 | `app` | The Jetpack Compose app. |
 | `openpole` | The firmware, as a git submodule. |
+| `spike` | Throwaway pages for the web version: a WebUSB test, a solver benchmark (`:spike-bench`) and a bare Compose for Web page (`:spike-compose`). Published to GitHub Pages by `pages.yml`. |
 | `tools/build_catalog.py` | Rebuilds `core/src/commonMain/resources/polefaster/stars.bin` from the Hipparcos catalogue. |
 
 ## Testing without a camera
