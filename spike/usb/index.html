@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoleFaster WebUSB test</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b1020; --panel: #141b31; --line: #26304f; --ink: #e6e9f2; --quiet: #9aa3bd; --accent: #7aa2ff; --bad: #ff8a80; --good: #8be0a4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 1320px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 360px 1fr; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 6px 0; }
+  .quiet { color: var(--quiet); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  section + section { margin-top: 12px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--quiet); margin: 0 0 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: #1d2747; color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: #0b1020; border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  label { display: flex; gap: 6px; align-items: center; }
+  input[type=number] { width: 90px; font: inherit; background: #0f1529; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  #state { font-size: 17px; font-weight: 600; }
+  #state.bad { color: var(--bad); } #state.good { color: var(--good); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td { padding: 2px 0; } td:first-child { color: var(--quiet); padding-right: 12px; white-space: nowrap; }
+  canvas { width: 100%; height: auto; background: #000; border-radius: 10px; border: 1px solid var(--line); display: block; }
+  #log { width: 100%; height: 260px; font: 12px/1.4 ui-monospace, monospace; background: #0f1529; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>PoleFaster WebUSB test</h1>
+    <p class="quiet">Loads OpenPole into a PoleMaster from the browser and streams frames, to check the web version's USB path. Nothing is written to the camera's EEPROM.</p>
+
+    <section>
+      <h2>Camera</h2>
+      <p id="state">Not connected</p>
+      <p id="hint" class="quiet"></p>
+      <div class="row">
+        <button id="connect" class="primary">Connect camera</button>
+        <button id="connect2" hidden class="primary">Connect OpenPole</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <div class="row"><label>Exposure <input id="exp" type="number" min="1" max="8000" value="1000"> ms</label>
+        <label>Gain <input id="gain" type="number" min="0" max="400" value="50"></label></div>
+      <div class="row"><button id="apply" disabled>Apply exposure</button></div>
+      <div class="row"><label><input id="useWorker" type="checkbox" checked> Read USB in a worker</label></div>
+      <div class="row"><label>Queued reads <input id="queued" type="number" min="1" max="512" value="64"></label>
+        <label>of <input id="readSize" type="number" min="512" step="512" value="16384"> bytes</label></div>
+      <div class="row"><label><input id="stress" type="checkbox"> Keep the page busy (300 ms of every second)</label></div>
+      <div class="row"><label><input id="stretch" type="checkbox" checked> Stretch the image</label></div>
+    </section>
+
+    <section>
+      <h2>Firmware</h2>
+      <p id="fw" class="quiet">Loading openpole.hex…</p>
+      <p class="quiet">Use another HEX file:</p>
+      <input id="hexfile" type="file" accept=".hex">
+    </section>
+
+    <section>
+      <h2>Numbers</h2>
+      <table id="stats"></table>
+    </section>
+  </div>
+
+  <div>
+    <canvas id="view" width="1280" height="960"></canvas>
+    <section style="margin-top:16px">
+      <h2>Log</h2>
+      <textarea id="log" readonly></textarea>
+      <div class="row"><button id="copy">Copy log</button><span id="copied" class="quiet"></span></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>

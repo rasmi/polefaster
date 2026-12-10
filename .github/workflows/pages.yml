@@ -1,0 +1,73 @@
+name: Web spike pages
+
+# Publishes the throwaway pages in spike/ to GitHub Pages, with the OpenPole
+# firmware built for the pinned submodule. Needs Pages turned on with
+# "GitHub Actions" as its source (Settings > Pages).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "spike/**"
+      - "core/**"
+      - "openpole"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Check the page's protocol code
+        run: node spike/usb/protocol.test.mjs && node spike/usb/camera.test.mjs
+      # Reuse the firmware that "Build and test" built for this OpenPole commit; build it otherwise.
+      - name: Find the OpenPole commit
+        id: openpole
+        run: echo "sha=$(git -C openpole rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Restore the firmware built for that commit
+        id: firmware
+        uses: actions/cache/restore@v6
+        with:
+          path: firmware-cache/openpole.hex
+          key: openpole-hex-${{ runner.os }}-${{ steps.openpole.outputs.sha }}-${{ hashFiles('usb/build.gradle.kts') }}
+      - name: Build the firmware
+        if: steps.firmware.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sdcc
+          make -C openpole BUILD="$PWD/build/openpole" USB_VID=0x1209 USB_PID=0x0001
+          mkdir -p firmware-cache && cp build/openpole/openpole.hex firmware-cache/
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/usb
+          cp spike/index.html _site/
+          cp spike/usb/*.html spike/usb/*.js _site/usb/
+          cp firmware-cache/openpole.hex _site/usb/
+          node spike/usb/protocol.test.mjs _site/usb/openpole.hex
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
