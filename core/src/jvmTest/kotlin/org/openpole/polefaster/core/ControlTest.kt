@@ -99,7 +99,7 @@ class ControlTest {
             // East at this place; the observer's right when facing the pole is east in the north, west in the south.
             val east = (org.openpole.polefaster.core.sky.Vec3.Z cross zen).normalized()
             val rightHand = if (lat >= 0) east else -east
-            val sim = SkySimulator(org.openpole.polefaster.core.sky.Catalog.bundled(), SimConfig(latDeg = lat, lonDeg = lon))
+            val sim = SkySimulator(TestSky.catalog, SimConfig(latDeg = lat, lonDeg = lon))
             val a0 = sim.axis()
             sim.adjust(10.0, 0.0)
             val a1 = sim.axis()

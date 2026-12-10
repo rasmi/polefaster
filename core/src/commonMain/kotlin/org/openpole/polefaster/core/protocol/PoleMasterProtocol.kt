@@ -74,7 +74,7 @@ object PoleMasterProtocol {
         return Status(
             clockMhz = u8(0),
             exposureUs = u32(5),
-            firmwareDate = "%04d-%02d-%02d".format(2000 + u8(9), u8(10), u8(11)),
+            firmwareDate = "${2000 + u8(9)}-${u8(10).toString().padStart(2, '0')}-${u8(11).toString().padStart(2, '0')}",
             width = u16(28), height = u16(30), bitsPerPixel = u8(32), highSpeed = u8(33) == 2,
             sensorReady = u8(34) == 1,
         )

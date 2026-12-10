@@ -1,7 +1,5 @@
 package org.openpole.polefaster.core.sky
 
-import java.io.DataInputStream
-import java.io.InputStream
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -41,29 +39,43 @@ class Catalog(val epoch: Double, val stars: List<CatalogStar>) {
     }
 
     companion object {
-        fun load(input: InputStream): Catalog {
-            DataInputStream(input.buffered()).use { d ->
-                val magic = ByteArray(4).also { d.readFully(it) }
-                require(String(magic, Charsets.US_ASCII) == "PFSC") { "not a PoleFaster star catalog" }
-                require(d.readInt() == 1) { "unsupported catalog version" }
-                val epoch = d.readDouble()
-                val n = d.readInt()
-                val stars = ArrayList<CatalogStar>(n)
-                repeat(n) {
-                    val hip = d.readInt()
-                    val pos = Vec3(d.readFloat().toDouble(), d.readFloat().toDouble(), d.readFloat().toDouble()).normalized()
-                    stars.add(CatalogStar(hip, pos, d.readFloat(), d.readFloat(), d.readShort() / 100f))
-                }
-                return Catalog(epoch, stars)
+        /** Parses the catalog file format written by tools/build_catalog.py (big-endian). */
+        fun parse(bytes: ByteArray): Catalog {
+            val r = BigEndianReader(bytes)
+            require(bytes.size >= 4 && bytes.decodeToString(0, 4) == "PFSC") { "not a PoleFaster star catalog" }
+            r.skip(4)
+            require(r.int() == 1) { "unsupported catalog version" }
+            val epoch = r.double()
+            val n = r.int()
+            val stars = ArrayList<CatalogStar>(n)
+            repeat(n) {
+                val hip = r.int()
+                val pos = Vec3(r.float().toDouble(), r.float().toDouble(), r.float().toDouble()).normalized()
+                stars.add(CatalogStar(hip, pos, r.float(), r.float(), r.short() / 100f))
             }
+            return Catalog(epoch, stars)
         }
 
-        /** The catalog bundled in this library's resources. */
-        fun bundled(): Catalog = load(
-            Catalog::class.java.getResourceAsStream("/polefaster/stars.bin")
-                ?: error("star catalog missing from resources"),
-        )
+        /** Where the bundled catalog sits among the library's resources. */
+        const val RESOURCE = "/polefaster/stars.bin"
     }
+}
+
+private class BigEndianReader(private val b: ByteArray) {
+    private var pos = 0
+
+    fun skip(n: Int) { pos += n }
+
+    private fun u8(): Int {
+        if (pos >= b.size) throw IndexOutOfBoundsException("star catalog is truncated")
+        return b[pos++].toInt() and 0xFF
+    }
+
+    fun short(): Short = ((u8() shl 8) or u8()).toShort()
+    fun int(): Int = (u8() shl 24) or (u8() shl 16) or (u8() shl 8) or u8()
+    fun long(): Long = (int().toLong() shl 32) or (int().toLong() and 0xFFFFFFFFL)
+    fun float(): Float = Float.fromBits(int())
+    fun double(): Double = Double.fromBits(long())
 }
 
 /** IAU names (and a few traditional ones) for bright stars near the poles. */

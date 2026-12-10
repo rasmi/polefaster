@@ -11,6 +11,7 @@ import org.openpole.polefaster.core.solve.Solution
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.time.TimeSource
 
 data class EngineConfig(
     /** Aligned when the error is under this, arcminutes. */
@@ -147,9 +148,9 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
     fun process(frame: Frame): Snapshot {
         if (sessionStart < 0) sessionStart = frame.timeMs
         val det = detector.detect(frame)
-        val t0 = System.nanoTime()
+        val t0 = TimeSource.Monotonic.markNow()
         val sol = solve(frame, det)
-        val solveMs = (System.nanoTime() - t0) / 1_000_000
+        val solveMs = t0.elapsedNow().inWholeMilliseconds
         val placed = sol?.let { PlacedFrame(it.wcs, frame.timeMs) }
         val problem = if (sol == null) Diagnosis.of(det, true) else null
 

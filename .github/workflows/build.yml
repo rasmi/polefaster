@@ -42,7 +42,7 @@ jobs:
           sudo apt-get install -y sdcc
           sdcc --version | head -1
       - name: Test the alignment core
-        run: ./gradlew :core:test
+        run: ./gradlew :core:jvmTest
       - name: Build the APKs and render the screens
         env:
           FIRMWARE: ${{ steps.firmware.outputs.cache-hit == 'true' && format('-Ppolefaster.firmwareHex={0}/firmware-cache/openpole.hex', github.workspace) || '' }}

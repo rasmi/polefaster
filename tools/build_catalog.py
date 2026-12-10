@@ -3,7 +3,7 @@
 
 Input: HEASARC's copy of the Hipparcos main catalog (ESA 1997, I/239),
   https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/tdat_files/heasarc_hipparcos.tdat.gz
-Output: core/src/main/resources/polefaster/stars.bin
+Output: core/src/commonMain/resources/polefaster/stars.bin
 
 Keeps every star within CAP_DEG of either celestial pole down to MAG_LIMIT.
 Positions are ICRS at epoch J1991.25 with proper motions; the app moves

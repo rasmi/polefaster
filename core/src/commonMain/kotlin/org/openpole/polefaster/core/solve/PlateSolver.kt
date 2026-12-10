@@ -5,11 +5,14 @@ import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.sky.SkyStar
 import org.openpole.polefaster.core.sky.Vec3
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.math.tan
+import kotlin.time.TimeSource
 
 /** A plate solution: the frame's WCS and the detections matched to catalog stars. */
 class Solution(
@@ -72,10 +75,10 @@ class PlateSolver(
         val seen = HashSet<Long>()
         for (i in -n..n) for (j in -n..n) {
             if (hypot(i.toDouble(), j.toDouble()) * gridStepDeg > capRadiusDeg) continue
-            val c = poleTan.deproject(Math.tan(i * step), Math.tan(j * step))
+            val c = poleTan.deproject(tan(i * step), tan(j * step))
             val tan = Tangent(c)
-            val cosPat = Math.cos(patternRadiusDeg * Astro.D2R)
-            val cosVer = Math.cos(verifyRadiusDeg * Astro.D2R)
+            val cosPat = cos(patternRadiusDeg * Astro.D2R)
+            val cosVer = cos(verifyRadiusDeg * Astro.D2R)
             val pat = ArrayList<Int>(); val ver = ArrayList<Int>()
             for ((k, s) in stars.withIndex()) { // brightest first
                 val d = s.dir dot c
@@ -109,7 +112,7 @@ class PlateSolver(
     /** Full solve with no prior. Returns null when no hypothesis is convincing. */
     fun solve(detections: List<Star>, maxImageStars: Int = 16, deadlineMs: Long = 2500): Solution? {
         if (detections.size < 6) return null
-        val start = System.currentTimeMillis()
+        val start = TimeSource.Monotonic.markNow()
         val grid = DetectionGrid(detections.take(80), width, height)
         val img = detections.take(maxImageStars)
         var best: Solution? = null
@@ -118,7 +121,7 @@ class PlateSolver(
         val ip = img.map { doubleArrayOf(it.x, it.y) }
         // Try triangles of the brightest stars first.
         for (c in 2 until img.size) for (b in 1 until c) for (a in 0 until b) {
-            if (System.currentTimeMillis() - start > deadlineMs) return best
+            if (start.elapsedNow().inWholeMilliseconds > deadlineMs) return best
             val tri = canonical(ip[a], ip[b], ip[c]) ?: continue
             if (tri.shortest < minSide) continue
             val order = intArrayOf(a, b, c)

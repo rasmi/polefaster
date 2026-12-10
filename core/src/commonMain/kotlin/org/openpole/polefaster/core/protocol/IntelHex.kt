@@ -36,17 +36,27 @@ object IntelHex {
         records.sortBy { it.address }
         val merged = ArrayList<HexBlock>()
         var curAddr = -1
-        var cur = java.io.ByteArrayOutputStream()
+        val parts = ArrayList<ByteArray>()
+        var curSize = 0
+        fun flush() {
+            if (curAddr < 0) return
+            val out = ByteArray(curSize)
+            var o = 0
+            for (p in parts) { p.copyInto(out, o); o += p.size }
+            merged.add(HexBlock(curAddr, out))
+        }
         for (r in records) {
-            if (curAddr >= 0 && r.address == curAddr + cur.size() && cur.size() + r.data.size <= maxBlock) {
-                cur.write(r.data)
+            if (curAddr >= 0 && r.address == curAddr + curSize && curSize + r.data.size <= maxBlock) {
+                parts.add(r.data)
+                curSize += r.data.size
             } else {
-                if (curAddr >= 0) merged.add(HexBlock(curAddr, cur.toByteArray()))
+                flush()
                 curAddr = r.address
-                cur = java.io.ByteArrayOutputStream().also { it.write(r.data) }
+                parts.clear(); parts.add(r.data)
+                curSize = r.data.size
             }
         }
-        if (curAddr >= 0) merged.add(HexBlock(curAddr, cur.toByteArray()))
+        flush()
         for (b in merged) require(b.address + b.data.size <= 0x4000) { "firmware writes outside the FX2LP's 16 KB of RAM" }
         return merged
     }

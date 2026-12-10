@@ -35,7 +35,7 @@ jobs:
         run: |
           test -n "$KEYSTORE_BASE64" || { echo "The signing secrets are not set"; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          POLEFASTER_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew :core:test :app:assembleRelease
+          POLEFASTER_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew :core:jvmTest :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "PoleFaster-${GITHUB_REF_NAME}.apk"
       - name: Publish the release
         env:

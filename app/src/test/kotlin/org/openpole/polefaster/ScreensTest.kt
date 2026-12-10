@@ -12,6 +12,7 @@ import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.sim.SimConfig
 import org.openpole.polefaster.core.sim.SkySimulator
 import org.openpole.polefaster.core.sky.Catalog
+import org.openpole.polefaster.core.sky.bundled
 import org.openpole.polefaster.ui.AlignScreen
 import org.openpole.polefaster.ui.BarActions
 import org.openpole.polefaster.ui.FrameImage

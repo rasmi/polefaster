@@ -1,5 +1,6 @@
 package org.openpole.polefaster.core.sky
 
+import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -21,7 +22,7 @@ data class Vec3(val x: Double, val y: Double, val z: Double) {
     fun angleTo(o: Vec3): Double = atan2((this cross o).norm, this dot o)
 
     /** Right ascension in radians, 0 to 2π. */
-    val ra: Double get() = atan2(y, x).let { if (it < 0) it + 2 * Math.PI else it }
+    val ra: Double get() = atan2(y, x).let { if (it < 0) it + 2 * PI else it }
 
     /** Declination in radians. */
     val dec: Double get() = atan2(z, sqrt(x * x + y * y))

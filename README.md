@@ -41,7 +41,7 @@ You need JDK 17 or newer, the Android SDK, and SDCC 4.2.0 for the firmware
 ```
 git clone --recurse-submodules https://github.com/rasmi/polefaster
 cd polefaster
-./gradlew :core:test :app:assembleDebug
+./gradlew :core:jvmTest :app:assembleDebug
 ```
 
 The `buildFirmware` task builds OpenPole from the `openpole` submodule and
@@ -61,7 +61,7 @@ sessions into `app/build/screenshots`.
 | `usb` | The PoleMaster driver for Android's USB host API, and the firmware build. |
 | `app` | The Jetpack Compose app. |
 | `openpole` | The firmware, as a git submodule. |
-| `tools/build_catalog.py` | Rebuilds `core/src/main/resources/polefaster/stars.bin` from the Hipparcos catalogue. |
+| `tools/build_catalog.py` | Rebuilds `core/src/commonMain/resources/polefaster/stars.bin` from the Hipparcos catalogue. |
 
 ## Testing without a camera
 

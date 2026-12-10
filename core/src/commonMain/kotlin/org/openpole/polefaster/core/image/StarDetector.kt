@@ -1,5 +1,6 @@
 package org.openpole.polefaster.core.image
 
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -155,7 +156,7 @@ class StarDetector(
         var cx = x0; var cy = y0
         var flux = 0.0; var m2 = 0.0
         repeat(3) {
-            val ix = Math.round(cx).toInt(); val iy = Math.round(cy).toInt()
+            val ix = floor(cx + 0.5).toInt(); val iy = floor(cy + 0.5).toInt()
             var f = 0.0; var sx = 0.0; var sy = 0.0; var s2 = 0.0
             for (y in max(0, iy - r)..min(h - 1, iy + r)) for (x in max(0, ix - r)..min(w - 1, ix + r)) {
                 val dx = x - cx; val dy = y - cy

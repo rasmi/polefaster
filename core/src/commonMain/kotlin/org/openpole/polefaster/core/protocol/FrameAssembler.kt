@@ -30,7 +30,7 @@ class FrameAssembler(
             PoleMasterProtocol.MARKER.indices.all { data[length - 5 + it] == PoleMasterProtocol.MARKER[it] }
         val payload = if (isMarker) length - 5 else length
         if (payload > 0) {
-            if (count + payload <= frameBytes) System.arraycopy(data, 0, buf, count.toInt(), payload)
+            if (count + payload <= frameBytes) data.copyInto(buf, count.toInt(), 0, payload)
             count += payload
         }
         if (isMarker) {

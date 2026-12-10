@@ -33,6 +33,7 @@ import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.session.SessionFile
 import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.sky.Catalog
+import org.openpole.polefaster.core.sky.bundled
 import org.openpole.polefaster.ui.FrameImage
 import org.openpole.polefaster.sources.SimulatedSource
 import org.openpole.polefaster.usb.FrameSource
