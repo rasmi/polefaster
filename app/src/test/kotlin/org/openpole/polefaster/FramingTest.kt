@@ -23,7 +23,7 @@ import org.openpole.polefaster.ui.BarActions
 import org.openpole.polefaster.ui.FrameImage
 import org.openpole.polefaster.ui.PoleFasterTheme
 import org.openpole.polefaster.ui.StepActions
-import org.openpole.polefaster.usb.SourceState
+import org.openpole.polefaster.core.source.SourceState
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RobolectricTestRunner

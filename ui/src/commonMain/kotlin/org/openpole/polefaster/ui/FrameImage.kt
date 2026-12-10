@@ -1,12 +1,13 @@
 package org.openpole.polefaster.ui
 
-import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import org.openpole.polefaster.core.image.Detection
 import org.openpole.polefaster.core.image.Frame
 import kotlin.math.max
 import kotlin.math.pow
+
+/** An image from opaque ARGB pixels (0xAARRGGBB), row by row. */
+expect fun argbImage(argb: IntArray, width: Int, height: Int): ImageBitmap
 
 /** Turns 8-bit frames into display bitmaps: stars on a black sky, red on black at night. */
 class FrameImage {
@@ -26,6 +27,6 @@ class FrameImage {
         }
         val px = f.pixels
         for (i in 0 until n) buf[i] = lut[px[i].toInt() and 0xFF]
-        return Bitmap.createBitmap(buf, f.width, f.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        return argbImage(buf, f.width, f.height)
     }
 }

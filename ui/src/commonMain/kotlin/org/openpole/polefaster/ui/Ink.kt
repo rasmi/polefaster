@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -68,7 +69,7 @@ class Ink(private val edge: Float, private val measurer: TextMeasurer) {
         val black = measurer.measure(input.text, input.style.copy(color = Color.Black), softWrap = false)
         labels.under += {
             for (k in 0 until 8) {
-                val a = k * Math.PI / 4
+                val a = k * PI / 4
                 drawText(black, topLeft = topLeft + Offset((cos(a) * edge).toFloat(), (sin(a) * edge).toFloat()))
             }
         }
@@ -94,7 +95,7 @@ fun Modifier.edged(edge: Dp = 1.5.dp): Modifier = drawWithContent {
     drawIntoCanvas { canvas ->
         canvas.saveLayer(Rect(-e, -e, size.width + e, size.height + e), black)
         for (k in 0 until 8) {
-            val a = k * Math.PI / 4
+            val a = k * PI / 4
             translate((cos(a) * e).toFloat(), (sin(a) * e).toFloat()) { this@drawWithContent.drawContent() }
         }
         canvas.restore()

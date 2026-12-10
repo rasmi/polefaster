@@ -49,7 +49,7 @@ import org.openpole.polefaster.LocationStatus
 import org.openpole.polefaster.UiState
 import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
-import org.openpole.polefaster.usb.SourceState
+import org.openpole.polefaster.core.source.SourceState
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -327,7 +327,7 @@ private fun DrawScope.rotateGlyph(c: androidx.compose.ui.graphics.Color) = scale
     val r = size.width / 2 - w
     drawArc(c, startAngle = -60f, sweepAngle = 290f, useCenter = false, topLeft = Offset(w, w), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
     // Drawn clockwise, then mirrored: the head sits at the arc's end, pointing on.
-    val a = Math.toRadians(-60.0 + 290.0)
+    val a = toRadians(-60.0 + 290.0)
     val tip = Offset(center.x + r * cos(a).toFloat(), center.y + r * sin(a).toFloat())
     val along = Offset(-sin(a).toFloat(), cos(a).toFloat()) // clockwise tangent
     val out = Offset(cos(a).toFloat(), sin(a).toFloat())
@@ -345,7 +345,7 @@ fun formatArcmin(a: Double): String {
     return when {
         v >= 60 -> "${(v / 60).toInt()}°${(v % 60).roundToInt().toString().padStart(2, '0')}′"
         v >= 10 -> "${v.roundToInt()}′"
-        else -> "%.1f′".format(v)
+        else -> "${v.fixed(1)}′"
     }
 }
 

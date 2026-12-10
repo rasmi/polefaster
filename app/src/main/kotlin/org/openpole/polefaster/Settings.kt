@@ -3,24 +3,11 @@ package org.openpole.polefaster
 import android.content.Context
 import org.openpole.polefaster.core.align.AxisCalibration
 
-/** Everything the user can set, plus what the app remembers between nights. */
-data class AppSettings(
-    val autoExposure: Boolean = true,
-    val exposureMs: Int = 1000,
-    val gain: Int = 50,
-    val thresholdArcmin: Double = 2.0,
-    val redNight: Boolean = true,
-    /** Manual location, which overrides GPS. */
-    val manualLat: Double? = null,
-    val manualLon: Double? = null,
-    val savedAxis: AxisCalibration? = null,
-    val guideSeen: Boolean = false,
-)
-
-class SettingsStore(context: Context) {
+/** [SettingsStore] in SharedPreferences. */
+class AndroidSettingsStore(context: Context) : SettingsStore {
     private val prefs = context.getSharedPreferences("polefaster", Context.MODE_PRIVATE)
 
-    fun load(): AppSettings = with(prefs) {
+    override fun load(): AppSettings = with(prefs) {
         fun dbl(k: String) = if (contains(k)) getString(k, null)?.toDoubleOrNull() else null
         val axis = if (contains("axisX")) AxisCalibration(
             dbl("axisX")!!, dbl("axisY")!!, dbl("axisScale")!!, getInt("axisParity", 1),
@@ -37,7 +24,7 @@ class SettingsStore(context: Context) {
         )
     }
 
-    fun save(s: AppSettings) {
+    override fun save(s: AppSettings) {
         prefs.edit().apply {
             putBoolean("autoExposure", s.autoExposure)
             putInt("exposureMs", s.exposureMs)
@@ -52,12 +39,4 @@ class SettingsStore(context: Context) {
             putBoolean("guideSeen", s.guideSeen)
         }.apply()
     }
-}
-
-/** Where the observer is, and where that came from. */
-data class Place(val lat: Double, val lon: Double, val fromGps: Boolean)
-
-fun AppSettings.place(gps: Place?): Place? = when {
-    manualLat != null && manualLon != null -> Place(manualLat, manualLon, false)
-    else -> gps
 }

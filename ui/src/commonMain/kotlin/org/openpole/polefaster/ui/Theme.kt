@@ -13,15 +13,13 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import org.openpole.polefaster.R
 import androidx.compose.ui.unit.sp
 
-/** Inter (SIL OFL, bundled and cut down to Latin): the one typeface for the whole app. */
-val SkyFont = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
-        Font(R.font.inter, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
-    }
-)
+/** Inter (SIL OFL, bundled and cut down to Latin): the one typeface for the whole app. Each platform loads it its own way. */
+expect val SkyFont: FontFamily
+
+/** Inter's four weights, from a variable font. */
+internal val SkyWeights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
 
 /** Colors for the overlays and status, in night (deep red) or plain dark form. */
 @Immutable

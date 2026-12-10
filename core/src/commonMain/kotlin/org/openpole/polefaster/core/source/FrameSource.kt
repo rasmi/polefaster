@@ -1,4 +1,4 @@
-package org.openpole.polefaster.usb
+package org.openpole.polefaster.core.source
 
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow

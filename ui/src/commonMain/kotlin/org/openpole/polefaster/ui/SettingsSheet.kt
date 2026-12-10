@@ -35,7 +35,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.openpole.polefaster.AppSettings
 import org.openpole.polefaster.UiState
-import java.util.Locale
 import kotlin.math.roundToInt
 
 class SettingsActions(
@@ -57,7 +56,7 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
             Header("Camera")
             Toggle("Automatic exposure and gain", st.autoExposure) { v -> a.update { it.copy(autoExposure = v) } }
             if (!st.autoExposure) {
-                Labeled("Exposure ${if (st.exposureMs >= 1000) String.format(Locale.US, "%.1f s", st.exposureMs / 1000.0) else "${st.exposureMs} ms"}") {
+                Labeled("Exposure ${if (st.exposureMs >= 1000) "${(st.exposureMs / 1000.0).fixed(1)} s" else "${st.exposureMs} ms"}") {
                     Slider(st.exposureMs.toFloat(), { v -> a.update { it.copy(exposureMs = (v / 50).roundToInt() * 50) } }, valueRange = 100f..4000f)
                 }
                 Labeled("Gain ${st.gain}") {
@@ -85,7 +84,7 @@ fun SettingsSheet(s: UiState, a: SettingsActions) {
                 }
             }
             // The fields always show the location in use; edit them to override GPS.
-            fun fmt(v: Double?) = v?.let { String.format(Locale.US, "%.4f", it) } ?: ""
+            fun fmt(v: Double?) = v?.let { it.fixed(4) } ?: ""
             var lat by remember(place) { mutableStateOf(fmt(place?.lat)) }
             var lon by remember(place) { mutableStateOf(fmt(place?.lon)) }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

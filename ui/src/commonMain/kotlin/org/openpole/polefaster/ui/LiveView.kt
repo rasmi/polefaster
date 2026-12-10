@@ -2,7 +2,6 @@ package org.openpole.polefaster.ui
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.snap
-import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -63,7 +62,8 @@ class ViewTransform {
     /** Frame the pole (and, while adjusting, the axis) automatically, except while the user zooms by hand. */
     var auto by mutableStateOf(true)
     /** When the user last pinched or dragged; the view goes back to automatic a few seconds later. */
-    var touchedMs = 0L
+    /** When a gesture last moved the view; long ago at first. */
+    var touchedMs = Long.MIN_VALUE / 2
     fun reset() { zoom = 1f; pan = Offset.Zero; auto = true }
 }
 
@@ -258,7 +258,7 @@ fun LiveView(
         // A few seconds after the last pinch or drag.
         while (!transform.auto) {
             delay(500)
-            if (SystemClock.uptimeMillis() - transform.touchedMs > FOLLOW_AGAIN_MS) follow()
+            if (uptimeMs() - transform.touchedMs > FOLLOW_AGAIN_MS) follow()
         }
     }
 
@@ -316,13 +316,13 @@ fun LiveView(
                 detectTransformGestures { centroid, panBy, zoomBy, rotation ->
                     if (chartState.value) {
                         val s = baseScaleState.value() * transform.zoom
-                        moveState.value(panBy.x / s.toDouble(), panBy.y / s.toDouble(), Math.toRadians(rotation.toDouble()))
+                        moveState.value(panBy.x / s.toDouble(), panBy.y / s.toDouble(), toRadians(rotation.toDouble()))
                     } else {
                         if (autoState.value) {
                             // Take over from the auto zoom where it is now.
                             transform.zoom = zoomState.value(); transform.pan = panState.value(); transform.auto = false
                         }
-                        transform.touchedMs = SystemClock.uptimeMillis()
+                        transform.touchedMs = uptimeMs()
                         val minZoom = minZoomState.value()
                         val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom, transform.zoom), MAX_ZOOM)
                         val k = newZoom / transform.zoom
@@ -354,7 +354,7 @@ fun LiveView(
             withTransform({
                 // Applied to the image in reverse order: turn, then mirror.
                 if (mirror) scale(-1f, 1f, pivot = mid)
-                rotate(Math.toDegrees(angle.toDouble()).toFloat(), pivot = mid)
+                rotate(toDegrees(angle.toDouble()).toFloat(), pivot = mid)
             }) {
                 drawImage(
                     img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),

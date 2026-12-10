@@ -16,8 +16,10 @@ import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.sim.SimConfig
 import org.openpole.polefaster.core.sim.SkySimulator
 import org.openpole.polefaster.core.sky.Catalog
-import org.openpole.polefaster.usb.FrameSource
-import org.openpole.polefaster.usb.SourceState
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import org.openpole.polefaster.core.source.FrameSource
+import org.openpole.polefaster.core.source.SourceState
 
 /**
  * A PoleMaster on a badly aligned mount, simulated from the real catalog,
@@ -50,14 +52,14 @@ class SimulatedSource(private val catalog: Catalog, private val where: () -> Pla
                 place = p
                 SkySimulator(
                     catalog,
-                    SimConfig(latDeg = p.lat, lonDeg = p.lon, altErrorArcmin = 75.0, azErrorArcmin = -110.0, seed = (System.currentTimeMillis() % 1000).toInt()),
+                    SimConfig(latDeg = p.lat, lonDeg = p.lon, altErrorArcmin = 75.0, azErrorArcmin = -110.0, seed = (nowMs() % 1000).toInt()),
                 ).also { sim = it }
             }
-            var last = System.currentTimeMillis()
+            var last = nowMs()
             while (isActive) {
                 val e = exposureMs
                 delay(e.toLong() + 130)
-                val now = System.currentTimeMillis()
+                val now = nowMs()
                 val f = model.render(now - 130 - e / 2, e * 1000, gain)
                 _frames.emit(f)
                 count++
@@ -71,3 +73,5 @@ class SimulatedSource(private val catalog: Catalog, private val where: () -> Pla
 
     override fun setExposure(exposureMs: Int, gain: Int) { this.exposureMs = exposureMs; this.gain = gain }
 }
+
+private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()

@@ -30,6 +30,8 @@ import org.openpole.polefaster.core.camera.FrameStream
 import org.openpole.polefaster.core.camera.PoleMasterControl
 import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.protocol.HexBlock
+import org.openpole.polefaster.core.source.FrameSource
+import org.openpole.polefaster.core.source.SourceState
 import org.openpole.polefaster.core.protocol.IntelHex
 import org.openpole.polefaster.core.protocol.PoleMasterProtocol as P
 import java.nio.ByteBuffer

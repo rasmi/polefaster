@@ -23,7 +23,7 @@ import org.openpole.polefaster.ui.SettingsSheet
 import org.openpole.polefaster.ui.StepActions
 import org.openpole.polefaster.ui.TestingActions
 import org.openpole.polefaster.ui.TestingSheet
-import org.openpole.polefaster.usb.SourceState
+import org.openpole.polefaster.core.source.SourceState
 import org.openpole.polefaster.SourceKind
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -86,7 +86,7 @@ class ScreensTest {
         shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
         shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
-        shot("7-guide") { PoleFasterTheme(true) { GuideScreen({}) } }
+        shot("7-guide") { PoleFasterTheme(true) { GuideScreen(BuildConfig.VERSION_NAME, {}) } }
         shot("10-settings") { PoleFasterTheme(true) { settings(state(adjust.first, adjust.second)) } }
         shot("11-testing") { PoleFasterTheme(true) { TestingSheet(state(adjust.first, adjust.second), TestingActions({}, {}, {}, {})) } }
         state(adjust.first, adjust.second, place = Place(-33.87, 151.21, false)).let { st ->

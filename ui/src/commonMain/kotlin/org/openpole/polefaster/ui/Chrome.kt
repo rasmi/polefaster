@@ -21,16 +21,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.openpole.polefaster.UiState
-import org.openpole.polefaster.usb.SourceState
-import java.util.Locale
+import org.openpole.polefaster.core.source.SourceState
 
 /** Camera details, one per line, shown while the image is pressed and held. */
 fun cameraDetails(s: UiState): List<String> {
     val src = s.source as? SourceState.Streaming ?: return emptyList()
     return buildList {
-        add("Exposure " + if (s.exposureMs >= 1000) String.format(Locale.US, "%.1f s", s.exposureMs / 1000.0) else "${s.exposureMs} ms")
+        add("Exposure " + if (s.exposureMs >= 1000) "${(s.exposureMs / 1000.0).fixed(1)} s" else "${s.exposureMs} ms")
         add("Gain ${s.gain}")
-        if (src.fps > 0) add(String.format(Locale.US, "%.1f fps", src.fps))
+        if (src.fps > 0) add("${src.fps.fixed(1)} fps")
         if (src.dropped > 0) add("${src.dropped} frames dropped")
     }
 }

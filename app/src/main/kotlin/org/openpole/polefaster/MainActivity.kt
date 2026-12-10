@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import org.openpole.polefaster.ui.AlignScreen
 import org.openpole.polefaster.ui.BarActions
 import org.openpole.polefaster.ui.GuideScreen
@@ -29,7 +30,8 @@ import org.openpole.polefaster.ui.TestingActions
 import org.openpole.polefaster.ui.TestingSheet
 
 class MainActivity : ComponentActivity() {
-    private val vm: AlignViewModel by viewModels()
+    private val model: AlignViewModel by viewModels()
+    private val vm get() = model.controller
 
     /** Set while the card's "Allow" asks, so a refusal Android no longer shows a prompt for opens the app's settings. */
     private var askedFromCard = false
@@ -46,7 +48,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        intent?.let { if (it.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) vm.onUsbIntent(it) }
+        intent?.let { if (it.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) model.onUsbIntent(it) }
         // Location turns the error into altitude and azimuth: ask for it up front.
         if (savedInstanceState == null) askLocation()
 
@@ -78,7 +80,8 @@ class MainActivity : ComponentActivity() {
                 window.attributes = window.attributes.apply { screenBrightness = 0.12f }
             }
             LaunchedEffect(s.savedSession) {
-                val f = s.savedSession ?: return@LaunchedEffect
+                val saved = s.savedSession ?: return@LaunchedEffect
+                val f = File(saved.location)
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
                 val share = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
                     .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, "PoleFaster session ${f.name}")
@@ -89,7 +92,7 @@ class MainActivity : ComponentActivity() {
             PoleFasterTheme(night = s.settings.redNight) {
                 if (s.showGuide) {
                     BackHandler { vm.showGuide(false) }
-                    GuideScreen(onClose = { vm.showGuide(false) })
+                    GuideScreen(BuildConfig.VERSION_NAME, onClose = { vm.showGuide(false) })
                 } else {
                     AlignScreen(
                         s, steps,
@@ -118,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) vm.onUsbIntent(intent)
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) model.onUsbIntent(intent)
     }
 
     override fun onStart() {

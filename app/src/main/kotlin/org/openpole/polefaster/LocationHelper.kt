@@ -14,16 +14,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 /** Location fixes from Android's own LocationManager (no Google Play Services). */
-class LocationHelper(context: Context) {
+class LocationHelper(context: Context) : LocationSource {
     private val app = context.applicationContext
     private val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
     private fun granted(p: String) = app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    fun hasPermission() = granted(Manifest.permission.ACCESS_COARSE_LOCATION) || granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    override fun hasPermission() = granted(Manifest.permission.ACCESS_COARSE_LOCATION) || granted(Manifest.permission.ACCESS_FINE_LOCATION)
 
     /** Whether location is switched on for the whole device. */
-    fun enabled(): Boolean = try { lm.isLocationEnabled } catch (_: Exception) { true }
+    override fun enabled(): Boolean = try { lm.isLocationEnabled } catch (_: Exception) { true }
 
     /**
      * Fixes as they come, from every enabled provider at once, for as long as this is collected
@@ -33,7 +33,7 @@ class LocationHelper(context: Context) {
      * somewhere else. [note] hears what happens, for the session log.
      */
     @SuppressLint("MissingPermission")
-    fun fixes(note: (String) -> Unit): Flow<Place> = callbackFlow {
+    override fun fixes(note: (String) -> Unit): Flow<Place> = callbackFlow {
         if (!hasPermission()) {
             note("location: not allowed")
             close(); awaitClose { }; return@callbackFlow
