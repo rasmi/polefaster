@@ -10,6 +10,8 @@ on:
     paths:
       - "spike/**"
       - "core/**"
+      - "gradle/**"
+      - "*.gradle.kts"
       - "openpole"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -30,6 +32,13 @@ jobs:
           submodules: true
       - name: Check the page's protocol code
         run: node spike/usb/protocol.test.mjs && node spike/usb/camera.test.mjs
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the solver benchmark (the shared core as WebAssembly)
+        run: ./gradlew :spike-bench:benchSite
       # Reuse the firmware that "Build and test" built for this OpenPole commit; build it otherwise.
       - name: Find the OpenPole commit
         id: openpole
@@ -54,6 +63,8 @@ jobs:
           cp spike/usb/*.html spike/usb/*.js _site/usb/
           cp firmware-cache/openpole.hex _site/usb/
           node spike/usb/protocol.test.mjs _site/usb/openpole.hex
+          cp -r spike/bench/build/site _site/bench
+          rm -f _site/bench/*.map
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
