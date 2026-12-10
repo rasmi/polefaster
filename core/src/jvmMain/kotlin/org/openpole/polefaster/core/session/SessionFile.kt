@@ -11,17 +11,13 @@ import java.util.zip.Inflater
 
 /**
  * A recorded session: frames and log lines in one file, in time order.
- * Saved sessions go into bug reports and are replayed in tests.
- *
- * Format: "PFSESS1\n", then records of
- *   byte type (1 frame, 2 log), int64 Unix ms, int32 payload length, payload.
- * Frame payload: int16 width, int16 height, int32 exposure µs, int32 gain,
- *   int64 sequence, then the pixels, deflated. Log payload: UTF-8 text.
+ * Saved sessions go into bug reports and are replayed in tests. The layout
+ * is in [SessionFormat].
  */
 object SessionFile {
-    private val MAGIC = "PFSESS1\n".toByteArray(Charsets.US_ASCII)
-    private const val FRAME = 1
-    private const val LOG = 2
+    private val MAGIC = SessionFormat.MAGIC
+    private const val FRAME = SessionFormat.FRAME
+    private const val LOG = SessionFormat.LOG
 
     sealed class Entry(val timeMs: Long) {
         class FrameEntry(val frame: Frame) : Entry(frame.timeMs)

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PoleFaster</title>
+<meta name="description" content="Polar alignment with a QHY PoleMaster, in the browser.">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #8a3030; font: 16px/1.5 system-ui, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+  #loading img { width: 64px; height: 64px; opacity: .5; margin-bottom: 16px; border-radius: 14px; }
+  #loading .error { color: #c05050; max-width: 32em; }
+</style>
+<!-- kotlinx-datetime (used by Material 3) imports js-joda by name; there is no bundler, so map it here. -->
+<script type="importmap">{ "imports": { "@js-joda/core": "./js-joda.esm.js" } }</script>
+</head>
+<body>
+<div id="loading"><img src="icon.svg" alt=""><div id="loading-text">Loading PoleFaster…</div></div>
+<script type="module">
+  const fail = (text) => {
+    const el = document.getElementById('loading-text');
+    if (el) { el.className = 'error'; el.textContent = text; }
+  };
+  // WebAssembly GC is what Kotlin/Wasm needs: Chrome and Edge 119+, Firefox 120+, Safari 18.2+.
+  const gc = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]));
+  if (!gc) {
+    fail('This browser is too old for PoleFaster. Use a recent Chrome or Edge.');
+  } else {
+    try {
+      await import('./bridge.mjs');
+      await import('./polefaster.mjs');
+    } catch (e) {
+      console.error(e);
+      fail(`PoleFaster couldn't start: ${e.message ?? e}`);
+    }
+  }
+  // The offline copy (sw.js). Not on 127.0.0.1, where the tests run.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('no offline copy:', e));
+  }
+</script>
+</body>
+</html>

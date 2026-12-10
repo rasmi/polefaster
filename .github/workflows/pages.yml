@@ -1,15 +1,19 @@
-name: Web spike pages
+name: Web app
 
-# Publishes the throwaway pages in spike/ to GitHub Pages, with the OpenPole
-# firmware built for the pinned submodule. Needs Pages turned on with
-# "GitHub Actions" as its source (Settings > Pages).
+# Builds the web app and publishes it to GitHub Pages: the app at the site's
+# root, with the OpenPole firmware built for the pinned submodule, and the
+# spike pages under usb/, bench/, compose/ and spike/. Checks the app with a
+# fake camera in Chrome first. Needs Pages turned on with "GitHub Actions" as
+# its source (Settings > Pages).
 
 on:
   push:
     branches: [main]
     paths:
-      - "spike/**"
+      - "web/**"
+      - "ui/**"
       - "core/**"
+      - "spike/**"
       - "gradle/**"
       - "*.gradle.kts"
       - "openpole"
@@ -30,21 +34,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - name: Check the page's protocol code
-        run: node spike/usb/protocol.test.mjs && node spike/usb/camera.test.mjs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check the USB code without a camera
+        run: |
+          node spike/usb/protocol.test.mjs && node spike/usb/camera.test.mjs
+          node web/test/usb-core.test.mjs
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build the solver benchmark (the shared core as WebAssembly) and the bare Compose page
-        run: ./gradlew :spike-bench:benchSite :spike-compose:composeSite
-      - name: Add js-joda to the Compose page (kotlinx-datetime imports it)
-        working-directory: spike/compose/build/site
-        run: |
-          npm pack @js-joda/core@3.2.0 --silent
-          tar xzf js-joda-core-3.2.0.tgz package/dist/js-joda.esm.js
-          mv package/dist/js-joda.esm.js . && rm -rf package js-joda-core-3.2.0.tgz
+      - name: Build the web app and the spike pages
+        run: ./gradlew :web:webSite :spike-bench:benchSite :spike-compose:composeSite
       # Reuse the firmware that "Build and test" built for this OpenPole commit; build it otherwise.
       - name: Find the OpenPole commit
         id: openpole
@@ -64,14 +67,33 @@ jobs:
           mkdir -p firmware-cache && cp build/openpole/openpole.hex firmware-cache/
       - name: Assemble the site
         run: |
-          mkdir -p _site/usb
-          cp spike/index.html _site/
+          # kotlinx-datetime (via Material 3) imports js-joda; the pages map it to this file.
+          npm pack @js-joda/core@3.2.0 --silent
+          tar xzf js-joda-core-3.2.0.tgz package/dist/js-joda.esm.js
+          cp -r web/build/site _site
+          cp package/dist/js-joda.esm.js firmware-cache/openpole.hex _site/
+          node spike/usb/protocol.test.mjs _site/openpole.hex
+          node web/tools/make-sw.mjs _site
+          mkdir -p _site/usb _site/spike
+          cp spike/index.html _site/spike/
           cp spike/usb/*.html spike/usb/*.js _site/usb/
           cp firmware-cache/openpole.hex _site/usb/
-          node spike/usb/protocol.test.mjs _site/usb/openpole.hex
           cp -r spike/bench/build/site _site/bench
           rm -f _site/bench/*.map
           cp -r spike/compose/build/site _site/compose
+          cp package/dist/js-joda.esm.js _site/compose/
+          rm -rf package js-joda-core-3.2.0.tgz
+      - name: Check the web app in Chrome with a fake camera
+        run: |
+          npm install --no-save --silent playwright-core@1.63.0
+          CHROME_CHANNEL=chrome node web/test/e2e.mjs _site e2e-screens
+      - name: Keep the test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screens
+          path: e2e-screens/
+          if-no-files-found: ignore
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

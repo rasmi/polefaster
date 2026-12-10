@@ -70,6 +70,13 @@ class StepActions(
     val fixLocation: () -> Unit,
     val simRotate: (Double) -> Unit,
     val simBolts: (Double, Double) -> Unit,
+    /**
+     * Where the camera must be picked by hand (the web app: the browser's chooser opens only
+     * from a click), opens the chooser. Null where plugging in is enough (Android).
+     */
+    val connectCamera: (() -> Unit)? = null,
+    /** Where a computer may need setting up before it can open the camera (the web app), shows how. */
+    val openSetup: (() -> Unit)? = null,
 )
 
 /** The single card that always says the one thing to do next. */
@@ -119,9 +126,20 @@ private fun CardBody(s: UiState, a: StepActions) {
         when (src) {
             SourceState.NoCamera -> {
                 Title("Plug in your PoleMaster")
-                Actions { Secondary("Try a simulated sky", a.useSimulator) }
+                Actions {
+                    a.connectCamera?.let { Primary("Connect camera", it) }
+                    Secondary("Try a simulated sky", a.useSimulator)
+                }
             }
-            SourceState.NeedsPermission -> Title("Allow USB access")
+            SourceState.NeedsPermission -> {
+                val connect = a.connectCamera
+                if (connect == null) Title("Allow USB access") else {
+                    // The web app: with its firmware loaded, the camera is a new device to the browser.
+                    Title("Connect the camera again")
+                    Body("It restarted with its new firmware, so the browser lists it as OpenPole. Pick it once more.")
+                    Actions { Primary("Connect camera", connect) }
+                }
+            }
             SourceState.LoadingFirmware, SourceState.Restarting, SourceState.Starting -> {
                 // The simulated sky is the sky where you are, so it waits for a location.
                 if (s.kind == SourceKind.SIMULATOR && s.place == null) WaitingForLocation(s, a) else {
@@ -134,7 +152,11 @@ private fun CardBody(s: UiState, a: StepActions) {
                 Body(src.message)
                 Actions {
                     if (s.kind != SourceKind.CAMERA) Primary("Use the camera", a.useCamera)
-                    else Secondary("Try a simulated sky", a.useSimulator)
+                    else {
+                        a.connectCamera?.let { Primary("Connect camera", it) }
+                        Secondary("Try a simulated sky", a.useSimulator)
+                        a.openSetup?.let { TextButton(it) { Text("Setup help", color = LocalPalette.current.sky) } }
+                    }
                 }
             }
             is SourceState.Streaming -> Unit

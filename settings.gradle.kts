@@ -30,7 +30,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "PoleFaster"
 
-include(":core", ":ui", ":usb", ":app")
+include(":core", ":ui", ":usb", ":app", ":web")
 
 // Web spike: times the shared core compiled to WebAssembly (see spike/bench).
 include(":spike-bench", ":spike-compose")

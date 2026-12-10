@@ -185,7 +185,8 @@ class AlignController(
         }
     }
 
-    private fun note(line: String) = locked(log) { log.append("${nowMs()} $line\n") }
+    /** Adds a line to the session log. */
+    fun note(line: String) = locked(log) { log.append("${nowMs()} $line\n") }
 
     private fun setGps(p: Place?) {
         gps = p

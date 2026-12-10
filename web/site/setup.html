@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoleFaster: setting up a computer for the camera</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: #000; color: #e07a6a; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6em; margin: 0 0 .4em; }
+  h2 { font-size: 1.15em; margin: 1.8em 0 .4em; }
+  a { color: #ff9a88; }
+  pre { background: #1a0d0b; padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 14px; line-height: 1.45; }
+  li { margin: 6px 0; }
+  .quiet { color: #a85a4e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Setting up a computer for the PoleMaster</h1>
+  <p>PoleFaster reaches the camera through Chrome or Edge (WebUSB). On a Mac or a Chromebook there is nothing to set up.
+    Linux and Windows need a one-time step first, so the browser is allowed to open the camera.
+    <a href="./">Back to PoleFaster</a>.</p>
+
+  <h2>Linux</h2>
+  <p>Give the signed-in user access to the camera with a udev rule. It covers the camera as it shows up when plugged in,
+    and again once PoleFaster has loaded its firmware:</p>
+<pre>sudo tee /etc/udev/rules.d/70-polemaster.rules &lt;&lt;'END'
+# QHY PoleMaster: bare loader, QHY firmware, and OpenPole (loaded by PoleFaster)
+SUBSYSTEM=="usb", ATTR{idVendor}=="1618", ATTR{idProduct}=="0940", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1618", ATTR{idProduct}=="0941", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="8915", TAG+="uaccess"
+END
+sudo udevadm control --reload-rules
+sudo udevadm trigger</pre>
+  <p>Then unplug the camera, wait a minute, and plug it back in. The browser also needs to be one that can see USB devices:
+    a Chrome or Edge package from Google or Microsoft works; some sandboxed packages (Snap, Flatpak) can't.</p>
+
+  <h2>Windows</h2>
+  <p>The browser can open a USB camera only through Windows' WinUSB driver, which the PoleMaster doesn't ask for by itself.
+    <a href="https://zadig.akeo.ie/">Zadig</a> installs it:</p>
+  <ol>
+    <li>Plug in the PoleMaster and open Zadig. Choose <b>Options › List All Devices</b>.</li>
+    <li>Pick the camera (USB ID <code>1618 0940</code>), choose <b>WinUSB</b> and click <b>Replace Driver</b>.</li>
+    <li>In PoleFaster, click <b>Connect camera</b>. The camera loads its firmware and comes back as <b>OpenPole</b>
+      (USB ID <code>1209 0001</code>). If the browser can't open it, do step 2 again for OpenPole, then connect again.</li>
+  </ol>
+  <p>This replaces QHY's own driver for the camera, so QHY's PoleMaster software won't see it until you put that driver back
+    (Device Manager › the camera › Update driver). Windows support is untested.</p>
+
+  <h2>Still stuck?</h2>
+  <ul>
+    <li>If the camera was just unplugged, leave it out for a minute: after a short unplug it can fail to show up until it has been unplugged for longer.</li>
+    <li>Only one program can use the camera at a time: close other astronomy software and other PoleFaster tabs.</li>
+    <li>Firefox and Safari don't support WebUSB. The <a href="https://github.com/rasmi/polefaster">Android app</a> works on Android phones.</li>
+  </ul>
+  <p class="quiet">The firmware PoleFaster loads is <a href="https://github.com/rasmi/openpole">OpenPole</a>. It goes into the camera's RAM only and is gone when the camera is unplugged; nothing is written to the camera.</p>
+</main>
+</body>
+</html>

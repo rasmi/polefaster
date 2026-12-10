@@ -1,6 +1,7 @@
 # PoleFaster
 
-Fast, simple polar alignment with the QHY PoleMaster, on an Android phone.
+Fast, simple polar alignment with the QHY PoleMaster, on an Android phone or
+in Chrome on a computer ([rasmi.github.io/polefaster](https://rasmi.github.io/polefaster/)).
 
 Plug the PoleMaster into your phone and PoleFaster shows the sky, finds the
 celestial pole by recognising the stars, finds your mount's RA axis from one
@@ -56,15 +57,24 @@ The core tests also run as WebAssembly in Node.js 22 or newer:
 `./gradlew :app:testDebugUnitTest` renders the main screens from simulated
 sessions into `app/build/screenshots`.
 
+### The web app
+
+The same screens and alignment flow run in the browser, with the camera over
+WebUSB. `./gradlew :web:webSite` builds the site into `web/build/site`; see
+[web/README.md](web/README.md) for what it needs added before serving, and
+for its tests. `pages.yml` builds, tests and publishes it to GitHub Pages.
+
 ## Layout
 
 | Module | What it is |
 |--------|------------|
 | `core` | Kotlin Multiplatform (JVM and WebAssembly): USB protocol and frame assembly, star detection, catalog, sky model, plate solver, axis fit, the alignment flow, a sky simulator and session recording. Tested on a laptop. |
+| `ui` | Compose Multiplatform (Android and WebAssembly): the screens and the alignment controller, shared by both apps. |
 | `usb` | The PoleMaster driver for Android's USB host API, and the firmware build. |
-| `app` | The Jetpack Compose app. |
+| `app` | The Android app: a thin shell around `ui`, with Android's USB, location, settings and haptics. |
+| `web` | The web app: `ui` in the browser, with the camera over WebUSB (in a worker), and the browser's location, storage, sound and offline cache. |
 | `openpole` | The firmware, as a git submodule. |
-| `spike` | Throwaway pages for the web version: a WebUSB test, a solver benchmark (`:spike-bench`) and a bare Compose for Web page (`:spike-compose`). Published to GitHub Pages by `pages.yml`. |
+| `spike` | Throwaway pages from planning the web version: a WebUSB test, a solver benchmark (`:spike-bench`) and a bare Compose for Web page (`:spike-compose`). Published under `usb/`, `bench/` and `compose/` next to the web app. |
 | `tools/build_catalog.py` | Rebuilds `core/src/commonMain/resources/polefaster/stars.bin` from the Hipparcos catalogue. |
 
 ## Testing without a camera

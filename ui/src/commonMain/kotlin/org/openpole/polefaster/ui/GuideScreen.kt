@@ -29,9 +29,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** The one-screen first-run guide, also behind the ⓘ button. */
+/**
+ * The one-screen first-run guide, also behind the ⓘ button. [plugInto] is what
+ * the camera plugs into: "your phone" in the Android app, "this computer" on the web.
+ */
 @Composable
-fun GuideScreen(version: String, onClose: () -> Unit) {
+fun GuideScreen(version: String, onClose: () -> Unit, plugInto: String = "your phone") {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -44,7 +47,7 @@ fun GuideScreen(version: String, onClose: () -> Unit) {
             Section("Before you start")
             Bullet("Attach the PoleMaster to the mount and level the mount.")
             Bullet("Point the mount roughly at the pole.")
-            Bullet("Plug the PoleMaster into your phone.")
+            Bullet("Plug the PoleMaster into $plugInto.")
             Section("Then")
             Step(1, "PoleFaster finds the pole.")
             Step(2, "Rotate RA about 60° when asked, so it can find the mount's axis.")
