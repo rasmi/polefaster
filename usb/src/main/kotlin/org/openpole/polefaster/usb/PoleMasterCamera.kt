@@ -26,8 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.openpole.polefaster.core.camera.FrameStream
+import org.openpole.polefaster.core.camera.PoleMasterControl
 import org.openpole.polefaster.core.image.Frame
-import org.openpole.polefaster.core.protocol.FrameAssembler
 import org.openpole.polefaster.core.protocol.HexBlock
 import org.openpole.polefaster.core.protocol.IntelHex
 import org.openpole.polefaster.core.protocol.PoleMasterProtocol as P
@@ -37,16 +38,14 @@ import java.util.concurrent.TimeoutException
 /**
  * The QHY PoleMaster over Android's USB host API.
  *
- * On plug-in the camera shows up as 1618:0940 with no firmware. We hold its
- * CPU in reset, write OpenPole (bundled in the APK) into its RAM and let it
- * run; it re-enumerates with OpenPole's ID, and we start streaming. Nothing
- * is ever written to the camera's EEPROM.
- *
- * The loader request (0xA0) goes only to the stock camera. The FX2 core
- * answers it itself, so sent to a running OpenPole it would freeze the CPU
- * and leave the camera hung on the bus (FX2 TRM v2.1 §3.8). On [stop] we just
- * close the connection: OpenPole keeps running until the camera loses power,
- * and the next start picks it up as it is.
+ * On plug-in the camera shows up as 1618:0940 with no firmware. We load
+ * OpenPole (bundled in the APK) into its RAM; it re-enumerates with
+ * OpenPole's ID, and we start streaming. The byte sequences for both, and the
+ * rule that the loader only ever talks to the bare camera, are shared with
+ * the web app in [PoleMasterControl]; this class finds the device, asks
+ * Android's permission and runs the bulk reads. On [stop] we just close the
+ * connection: OpenPole keeps running until the camera loses power, and the
+ * next start picks it up as it is.
  */
 class PoleMasterCamera(
     context: Context,
@@ -64,6 +63,8 @@ class PoleMasterCamera(
     private var receiverRegistered = false
     /** The open camera. The stream thread watches this: setting it to null tells the thread to stop. */
     @Volatile private var connection: UsbDeviceConnection? = null
+    @Volatile private var port: AndroidUsbPort? = null
+    @Volatile private var stream: FrameStream? = null
     @Volatile private var device: UsbDevice? = null
     @Volatile private var streamThread: Thread? = null
     private var watchJob: Job? = null
@@ -71,8 +72,6 @@ class PoleMasterCamera(
 
     @Volatile private var exposureUs = 1_000_000
     @Volatile private var gain = 50
-    /** Frames to discard after a settings change (they mix old and new settings). */
-    @Volatile private var settle = 0
 
     private val firmware: List<HexBlock> by lazy {
         IntelHex.parse(app.assets.open(FIRMWARE_ASSET).bufferedReader().readText())
@@ -129,9 +128,9 @@ class PoleMasterCamera(
         exposureUs = us; this.gain = gain
         scope.launch(Dispatchers.IO) {
             lock.withLock {
-                val c = connection ?: return@withLock
-                command(c, P.exposure(us)); command(c, P.gain(gain))
-                settle = 2
+                val p = port ?: return@withLock
+                PoleMasterControl.setExposure(p, us, gain)
+                stream?.settingsChanged(us, gain)
             }
         }
     }
@@ -170,17 +169,14 @@ class PoleMasterCamera(
     }
 
     private suspend fun loadFirmware(d: UsbDevice) {
-        // Never send the loader request to anything but the bare chip: see the class comment.
+        // Never send the loader request to anything but the bare chip (PoleMasterControl checks too).
         if (!P.isStock(d.vendorId, d.productId)) return
         _state.value = SourceState.LoadingFirmware
         val c = usb.openDevice(d)
         if (c == null) { _state.value = SourceState.Failed(REPLUG); return }
         try {
             val t0 = SystemClock.elapsedRealtime()
-            check(loaderWrite(c, P.CPUCS, byteArrayOf(1))) { "the camera did not accept the firmware" }
-            for (b in firmware) check(loaderWrite(c, b.address, b.data)) { "firmware write failed at ${b.address}" }
-            // Releasing reset makes the camera drop off the bus, so this write may report an error.
-            loaderWrite(c, P.CPUCS, byteArrayOf(0))
+            PoleMasterControl.loadFirmware(AndroidUsbPort(d, c), firmware)
             Log.i(TAG, "firmware loaded in ${SystemClock.elapsedRealtime() - t0} ms")
             _state.value = SourceState.Restarting
         } catch (e: Exception) {
@@ -202,17 +198,6 @@ class PoleMasterCamera(
         }
     }
 
-    private fun loaderWrite(c: UsbDeviceConnection, addr: Int, data: ByteArray): Boolean =
-        c.controlTransfer(P.TYPE_VENDOR_OUT, P.REQ_FIRMWARE_LOAD, addr, 0, data, data.size, 1000) == data.size
-
-    private fun readStatus(c: UsbDeviceConnection): P.Status? {
-        val b = ByteArray(64)
-        return if (c.controlTransfer(P.TYPE_VENDOR_IN, P.REQ_STATUS, 0, 0, b, 64, 1000) == 64) P.parseStatus(b) else null
-    }
-
-    private fun command(c: UsbDeviceConnection, cmd: ByteArray): Boolean =
-        c.controlTransfer(P.TYPE_VENDOR_OUT, P.REQ_COMMAND, 0, 0, cmd, cmd.size, 1000) == cmd.size
-
     private suspend fun openStream(d: UsbDevice) {
         _state.value = SourceState.Starting
         val c = usb.openDevice(d) ?: run { _state.value = SourceState.Failed(REPLUG); return }
@@ -221,48 +206,27 @@ class PoleMasterCamera(
         val ep: UsbEndpoint = (0 until i.endpointCount).map { i.getEndpoint(it) }
             .firstOrNull { it.direction == UsbConstants.USB_DIR_IN && it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
             ?: i.getEndpoint(0)
+        val p = AndroidUsbPort(d, c)
         try {
-            // Set up the sensor (D1 A0) only if the firmware says it isn't yet. Sent to a sensor
-            // that is already running, A0 leaves it with no frame signal; D2 byte 34 tells them apart.
-            val st = checkNotNull(readStatus(c)) { "no status from the camera" }
-            if (!st.sensorReady) {
-                check(command(c, P.init()))
-                delay(500)
-            }
-            check(command(c, P.exposure(exposureUs)))
-            check(command(c, P.gain(gain)))
-            check(command(c, P.startStream()))
+            PoleMasterControl.startStream(p, exposureUs, gain)
         } catch (e: Exception) {
             c.releaseInterface(i); c.close()
             _state.value = SourceState.Failed(REPLUG)
             return
         }
-        connection = c; device = d
-        val highSpeed = readStatus(c)?.highSpeed == true
+        val s = FrameStream(exposureUs, gain, ep.maxPacketSize, System::currentTimeMillis) { _frames.tryEmit(it) }
+        connection = c; port = p; stream = s; device = d
+        val highSpeed = PoleMasterControl.readStatus(p)?.highSpeed == true
         val label = if (highSpeed) "PoleMaster" else "PoleMaster (slow USB)"
         _state.value = SourceState.Streaming(0.0, 0, 0, label)
-        streamThread = Thread({ streamLoop(c, i, ep, label) }, "polemaster-stream").also { it.start() }
+        streamThread = Thread({ streamLoop(c, i, ep, s, label) }, "polemaster-stream").also { it.start() }
     }
 
     /**
      * Reads frames until [connection] stops being [c], then closes [c] itself.
      * Only this thread touches the connection's requests, so closing never races a read.
      */
-    private fun streamLoop(c: UsbDeviceConnection, i: UsbInterface, ep: UsbEndpoint, label: String) {
-        val readoutMs = 130L
-        var lastFrame = SystemClock.elapsedRealtime()
-        var fps = 0.0
-        var seq = 0L
-        val asm = FrameAssembler(packetSize = ep.maxPacketSize) { px ->
-            val now = System.currentTimeMillis()
-            val t = SystemClock.elapsedRealtime()
-            val dt = (t - lastFrame).coerceAtLeast(1)
-            lastFrame = t
-            fps = if (fps == 0.0) 1000.0 / dt else fps * 0.7 + 0.3 * 1000.0 / dt
-            if (settle > 0) { settle--; return@FrameAssembler }
-            val exp = exposureUs
-            _frames.tryEmit(Frame(P.WIDTH, P.HEIGHT, px, now - readoutMs - exp / 2000, exp, gain, seq++))
-        }
+    private fun streamLoop(c: UsbDeviceConnection, i: UsbInterface, ep: UsbEndpoint, s: FrameStream, label: String) {
         val requests = ArrayList<UsbRequest>()
         try {
             repeat(QUEUED) {
@@ -281,12 +245,12 @@ class PoleMasterCamera(
                 val buf = r.clientData as ByteBuffer
                 val n = buf.position()
                 buf.flip(); buf.get(scratch, 0, n); buf.clear()
-                asm.accept(scratch, n)
+                s.accept(scratch, n)
                 if (connection === c) r.queue(buf)
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastReport > 500 && connection === c) {
                     lastReport = now
-                    _state.value = SourceState.Streaming(fps, asm.framesGood, asm.framesDropped, label)
+                    _state.value = SourceState.Streaming(s.fps, s.framesGood, s.framesDropped, label)
                 }
             }
         } catch (e: Exception) {
@@ -301,7 +265,7 @@ class PoleMasterCamera(
             requests.forEach { r -> quietly { r.close() } }
             quietly { c.releaseInterface(i) }
             quietly { c.close() }
-            if (connection === c) connection = null
+            if (connection === c) { connection = null; port = null; stream = null }
         }
     }
 
@@ -312,6 +276,7 @@ class PoleMasterCamera(
         // it with A6 00, which resets the FIFO. (A6 22 would stop the sensor, and nothing
         // short of A0 is known to restart it.)
         connection = null
+        port = null; stream = null
         streamThread = null
         device = null; permissionAsked = null
         // The thread notices within one read timeout. Never wait forever: a stuck
