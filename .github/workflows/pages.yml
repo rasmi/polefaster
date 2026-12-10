@@ -37,8 +37,14 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build the solver benchmark (the shared core as WebAssembly)
-        run: ./gradlew :spike-bench:benchSite
+      - name: Build the solver benchmark (the shared core as WebAssembly) and the bare Compose page
+        run: ./gradlew :spike-bench:benchSite :spike-compose:composeSite
+      - name: Add js-joda to the Compose page (kotlinx-datetime imports it)
+        working-directory: spike/compose/build/site
+        run: |
+          npm pack @js-joda/core@3.2.0 --silent
+          tar xzf js-joda-core-3.2.0.tgz package/dist/js-joda.esm.js
+          mv package/dist/js-joda.esm.js . && rm -rf package js-joda-core-3.2.0.tgz
       # Reuse the firmware that "Build and test" built for this OpenPole commit; build it otherwise.
       - name: Find the OpenPole commit
         id: openpole
@@ -65,6 +71,7 @@ jobs:
           node spike/usb/protocol.test.mjs _site/usb/openpole.hex
           cp -r spike/bench/build/site _site/bench
           rm -f _site/bench/*.map
+          cp -r spike/compose/build/site _site/compose
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

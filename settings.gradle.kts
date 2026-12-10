@@ -33,5 +33,6 @@ rootProject.name = "PoleFaster"
 include(":core", ":usb", ":app")
 
 // Web spike: times the shared core compiled to WebAssembly (see spike/bench).
-include(":spike-bench")
+include(":spike-bench", ":spike-compose")
 project(":spike-bench").projectDir = file("spike/bench")
+project(":spike-compose").projectDir = file("spike/compose")

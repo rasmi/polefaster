@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoleFaster: bare Compose for Web page</title>
+<style>html, body { margin: 0; height: 100%; background: #111; }</style>
+<script type="importmap">{ "imports": { "@js-joda/core": "./js-joda.esm.js" } }</script>
+</head>
+<body>
+<script type="module">
+  const t0 = performance.now();
+  try {
+    await import('./hello.mjs');
+    window.composeReadyMs = performance.now() - t0;
+    console.log(`Compose started ${window.composeReadyMs.toFixed(0)} ms after the page`);
+  } catch (e) {
+    window.composeError = String(e && e.stack || e);
+    document.body.textContent = 'Could not start: ' + e;
+  }
+</script>
+</body>
+</html>
