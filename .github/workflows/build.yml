@@ -24,6 +24,10 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
+      # Node runs the core tests as WebAssembly (it needs WasmGC: Node 22 or newer).
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
       # The firmware only changes when the openpole submodule (or its build settings) does, so a
       # hex built by an earlier run of this workflow is reused; otherwise it is built from source.
       - name: Find the OpenPole commit
@@ -42,7 +46,7 @@ jobs:
           sudo apt-get install -y sdcc
           sdcc --version | head -1
       - name: Test the alignment core
-        run: ./gradlew :core:jvmTest
+        run: ./gradlew :core:jvmTest :core:wasmJsNodeTest
       - name: Build the APKs and render the screens
         env:
           FIRMWARE: ${{ steps.firmware.outputs.cache-hit == 'true' && format('-Ppolefaster.firmwareHex={0}/firmware-cache/openpole.hex', github.workspace) || '' }}

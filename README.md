@@ -50,6 +50,9 @@ bundles the HEX file in the APK. Without SDCC, pass a prebuilt one:
 reports is set with `-Ppolefaster.usbVid` / `-Ppolefaster.usbPid`
 (default 1209:0001, the pid.codes test ID; 1209:8915 once assigned).
 
+The core tests also run as WebAssembly in Node.js 22 or newer:
+`./gradlew :core:wasmJsNodeTest`.
+
 `./gradlew :app:testDebugUnitTest` renders the main screens from simulated
 sessions into `app/build/screenshots`.
 

@@ -12,7 +12,7 @@ class ProtocolTest {
     private fun record(addr: Int, data: List<Int>, type: Int = 0): String {
         val bytes = listOf(data.size, addr shr 8, addr and 0xFF, type) + data
         val sum = (0x100 - (bytes.sum() and 0xFF)) and 0xFF
-        return ":" + (bytes + sum).joinToString("") { "%02X".format(it) }
+        return ":" + (bytes + sum).joinToString("") { it.toString(16).uppercase().padStart(2, '0') }
     }
 
     @Test
@@ -104,12 +104,12 @@ class ProtocolTest {
         val asm = FrameAssembler(1024, 512) { frames.add(it) }
         asm.accept(marker, 5)
         // Pixel data that happens to contain the marker bytes in a full packet is not a marker.
-        val fake = ByteArray(512).also { System.arraycopy(marker, 0, it, 507, 5) }
+        val fake = ByteArray(512).also { marker.copyInto(it, 507) }
         asm.accept(fake, 512); asm.accept(ByteArray(512), 512)
         asm.accept(marker, 5)
         assertEquals(1, frames.size)
         // A marker tacked onto the end of a partial transfer still closes the frame.
-        val tail = ByteArray(1024 + 5).also { System.arraycopy(marker, 0, it, 1024, 5) }
+        val tail = ByteArray(1024 + 5).also { marker.copyInto(it, 1024) }
         asm.accept(tail, tail.size)
         assertEquals(2, frames.size)
     }

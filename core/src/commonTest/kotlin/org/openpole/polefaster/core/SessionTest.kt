@@ -9,13 +9,10 @@ import org.openpole.polefaster.core.align.PlacedFrame
 import org.openpole.polefaster.core.align.Snapshot
 import org.openpole.polefaster.core.image.Frame
 import org.openpole.polefaster.core.image.StarDetector
-import org.openpole.polefaster.core.session.SessionFile
 import org.openpole.polefaster.core.sim.SimConfig
 import org.openpole.polefaster.core.sim.SkySimulator
 import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.solve.PlateSolver
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
@@ -30,15 +27,16 @@ import kotlin.test.assertTrue
  * the app's own estimate.
  */
 class SessionTest {
-    private val cat = TestSky.catalog
-    private val start = 1796360400000L
+    internal val cat = TestSky.catalog
+    internal val start = 1796360400000L
 
     class Run(val frames: Int, val snapshots: List<Snapshot>, val sim: SkySimulator, val endMs: Long)
 
-    private fun run(
+    /** Runs a whole session; [onFrame] sees every frame (the JVM tests record them to a session file). */
+    internal fun run(
         c: SimConfig,
         cfg: EngineConfig,
-        recorder: SessionFile.Writer? = null,
+        onFrame: (Frame) -> Unit = {},
         bolt: Double = 0.8,
         maxFrames: Int = 120,
     ): Run {
@@ -49,7 +47,7 @@ class SessionTest {
         var rotated = 0.0
         for (i in 0 until maxFrames) {
             val f = sim.render(t, 1_000_000)
-            recorder?.frame(f)
+            onFrame(f)
             val s = engine.process(f)
             snaps.add(s)
             when (s.phase) {
@@ -73,7 +71,7 @@ class SessionTest {
         assertEquals(Phase.DONE, last.phase, "did not finish in ${r.frames} frames: ${r.snapshots.map { it.phase }.distinct()}")
         val result = assertNotNull(last.result)
         val truth = r.sim.trueErrorArcmin(r.endMs, aimTrue)
-        println("finished in ${r.frames} frames (${result.elapsedMs / 1000} s): app says ${"%.2f".format(result.errorArcmin)}′, truth ${"%.2f".format(truth)}′")
+        println("finished in ${r.frames} frames (${result.elapsedMs / 1000} s): app says ${TestSky.fixed2(result.errorArcmin)}′, truth ${TestSky.fixed2(truth)}′")
         assertTrue(truth < threshold, "true error $truth′")
         assertTrue(kotlin.math.abs(truth - result.errorArcmin) < 0.5, "app ${result.errorArcmin}′ vs truth $truth′")
         assertTrue(result.elapsedMs < 180_000, "took ${result.elapsedMs} ms")
@@ -181,21 +179,5 @@ class SessionTest {
         val g = assertNotNull(s.guidance)
         val truth = sim.trueCorrectionArcmin(false)
         assertTrue(kotlin.math.abs(g.altArcmin!! - truth[0]) < 0.5 && kotlin.math.abs(g.azArcmin!! - truth[1]) < 0.5, "guidance ${g.altArcmin}, ${g.azArcmin} vs $truth")
-    }
-
-    @Test
-    fun recordedSessionReplaysTheSame() {
-        val c = SimConfig(seed = 5)
-        val cfg = EngineConfig(latDeg = c.latDeg, lonDeg = c.lonDeg)
-        val bytes = ByteArrayOutputStream()
-        val live = SessionFile.Writer(bytes).use { w -> w.log(start, "simulated session"); run(c, cfg, recorder = w) }
-        val frames = SessionFile.read(ByteArrayInputStream(bytes.toByteArray()))
-            .filterIsInstance<SessionFile.Entry.FrameEntry>().map { it.frame }.toList()
-        assertEquals(live.frames, frames.size)
-        val engine = AlignmentEngine(cat, cfg)
-        val replay = frames.map { f: Frame -> engine.process(f) }
-        assertEquals(live.snapshots.map { it.phase }, replay.map { it.phase })
-        assertEquals(live.snapshots.last().result, replay.last().result)
-        println("session file: ${bytes.size() / 1024} KB for ${frames.size} frames")
     }
 }

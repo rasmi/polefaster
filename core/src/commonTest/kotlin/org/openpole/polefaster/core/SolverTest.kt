@@ -13,6 +13,8 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 
 /** Plate solving synthetic star fields over many pointings, both hemispheres, scales and lenses. */
 class SolverTest {
@@ -26,9 +28,9 @@ class SolverTest {
         val sky = cat.forDate(timeMs, north)
         val pole = Astro.cip(timeMs).let { if (north) it else -it }
         val solver = PlateSolver(sky, pole, frame.width, frame.height)
-        val t0 = System.nanoTime()
+        val t0 = TimeSource.Monotonic.markNow()
         val sol = assertNotNull(solver.solve(det.stars), "no solve for $c")
-        val ms = (System.nanoTime() - t0) / 1e6
+        val ms = t0.elapsedNow().toDouble(DurationUnit.MILLISECONDS)
         assertTrue(ms < 1500, "solve took $ms ms")
         assertTrue(sol.matches.size >= 12, "only ${sol.matches.size} matches")
         assertTrue(kotlin.math.abs(sol.scaleArcsec - c.scaleArcsec) < 0.01 * c.scaleArcsec, "scale ${sol.scaleArcsec}")
