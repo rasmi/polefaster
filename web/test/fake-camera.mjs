@@ -37,7 +37,9 @@ class FakeDevice {
     this.opened = false;
     this.configuration = null;
     this.serialNumber = undefined;
-    this.productName = kind === 'stock' ? 'PoleMaster loader' : 'OpenPole';
+    // As the real ones report: the bare loader has no strings; OpenPole calls itself QHY-PoleMaster.
+    this.manufacturerName = kind === 'stock' ? undefined : 'OpenPole';
+    this.productName = kind === 'stock' ? undefined : 'QHY-PoleMaster';
     this.gone = false;
     this.tail = Promise.resolve();
     // OpenPole

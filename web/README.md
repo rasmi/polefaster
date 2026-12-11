@@ -18,9 +18,10 @@ Android is only how it reaches the device:
 ## The camera in a browser
 
 Chrome opens only devices the user picks in its chooser, and only from a
-click. On plug-in the PoleMaster is the bare loader (1618:0940): **Connect
-camera** opens the chooser, the app loads OpenPole into the camera's RAM and
-the camera comes back as OpenPole (1209:0001), which to Chrome is a new
+click. On plug-in the PoleMaster is the bare loader (1618:0940, which Chrome
+lists as "Unknown device [1618:0940]"): **Connect camera** opens the chooser,
+the app loads OpenPole into the camera's RAM and the camera comes back as
+OpenPole (1209:0001, listed as "QHY-PoleMaster"), which to Chrome is a new
 device. The app opens the chooser again straight away, which works while the
 first click still counts; if Chrome wants a new click, the card asks for one.
 After a page reload with the camera still running OpenPole, it streams with no

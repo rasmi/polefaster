@@ -176,7 +176,7 @@ const firmwareBytes = hex.reduce((n, l) => n + parseInt(l.slice(1, 3), 16), 0);
   const { page, ctx, errors } = await open({ state: 'stock', openFails: true });
   await click(page, 'Start');
   await click(page, 'Connect camera');
-  await waitText(page, "couldn't open the camera");
+  await waitText(page, 'see Setup help');
   await page.getByRole('button', { name: 'Setup help', exact: true }).first().waitFor({ state: 'attached' });
   await shot(page, 'camera-4-cant-open');
   assert.deepEqual((await fake(page)).writes, []);

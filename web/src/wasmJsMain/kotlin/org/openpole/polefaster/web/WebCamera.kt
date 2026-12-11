@@ -223,11 +223,11 @@ class WebCamera(
     private companion object {
         const val QUEUED = 100
         const val READ_SIZE = 16 * 1024
-        const val REPLUG = "Unplug the PoleMaster, wait a minute, and plug it back in. Then connect it again."
-        const val CANT_OPEN = "The browser couldn't open the camera. On Linux and Windows the computer needs a one-time setup first; otherwise unplug the PoleMaster, wait a minute, and plug it back in."
-        const val LOST = "Connection lost. Check the cable, then connect again."
-        const val NO_FIRMWARE = "This copy of PoleFaster is missing the camera's firmware. Reload the page while online."
-        const val NO_WEBUSB = "This browser can't use USB cameras. Open PoleFaster in Chrome or Edge on a computer, or use the Android app."
+        const val REPLUG = "Unplug the PoleMaster, wait a minute, and plug it back in."
+        const val CANT_OPEN = "Unplug the PoleMaster, wait a minute, and plug it back in. On Linux or Windows, see Setup help first."
+        const val LOST = "Connection lost. Check the cable."
+        const val NO_FIRMWARE = "Reload the page while online, then try again."
+        const val NO_WEBUSB = "This browser can't use USB cameras. Use Chrome or Edge."
     }
 }
 

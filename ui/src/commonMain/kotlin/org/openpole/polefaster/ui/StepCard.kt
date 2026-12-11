@@ -136,7 +136,6 @@ private fun CardBody(s: UiState, a: StepActions) {
                 if (connect == null) Title("Allow USB access") else {
                     // The web app: with its firmware loaded, the camera is a new device to the browser.
                     Title("Connect the camera again")
-                    Body("It restarted with its new firmware, so the browser lists it as OpenPole. Pick it once more.")
                     Actions { Primary("Connect camera", connect) }
                 }
             }
