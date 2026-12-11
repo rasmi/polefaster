@@ -6,7 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
 import kotlinx.browser.document
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.await
 import kotlinx.coroutines.launch
 import org.openpole.polefaster.AlignController
@@ -43,17 +46,22 @@ fun main() {
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun start(scope: kotlinx.coroutines.CoroutineScope, stars: ByteArray) {
-    var firmware: List<HexBlock>? = null
+    // The firmware is fetched now, so it's ready when a camera is plugged in, and fetched again
+    // on its own if the network drops. A failed fetch is started afresh on the next try.
+    var firmware: Deferred<List<HexBlock>>? = null
+    fun firmwareLoad() = firmware?.takeUnless { it.isCancelled }
+        ?: scope.async { retrying { IntelHex.parse(fetchText("openpole.hex").await<JsString>().toString()) } }.also { firmware = it }
+    firmwareLoad()
     var log: AlignController? = null
-    val camera = WebCamera(scope, firmware = {
-        firmware ?: IntelHex.parse(fetchText("openpole.hex").await<JsString>().toString()).also { firmware = it }
-    }, note = { line -> log?.note(line) })
+    val camera = WebCamera(scope, firmware = { firmwareLoad().await() }, note = { line -> log?.note(line) })
     val vm = AlignController(
         scope, { Catalog.parse(stars) }, camera,
         WebSettingsStore(), WebLocation(), WebFeedback(), DownloadSessionSaver(), WEB_VERSION,
     )
     log = vm
     onLocationPermission { vm.refreshLocation() }
+    // Location turns the error into altitude and azimuth: ask for it up front, as Android does.
+    askLocation { vm.refreshLocation() }
     onShake { vm.showTesting(true) }
     onKey { key ->
         when (key) {
@@ -114,5 +122,14 @@ private fun start(scope: kotlinx.coroutines.CoroutineScope, stars: ByteArray) {
             }
         }
     }
+
+/** Runs [block], trying again after 0.5, 1 and 2 seconds if it throws. */
+private suspend fun <T> retrying(block: suspend () -> T): T {
+    var wait = 500L
+    repeat(3) {
+        try { return block() } catch (e: Throwable) { delay(wait); wait *= 2 }
+    }
+    return block()
+}
     document.getElementById("loading")?.remove()
 }

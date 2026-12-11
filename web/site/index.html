@@ -29,7 +29,7 @@
   // WebAssembly GC is what Kotlin/Wasm needs: Chrome and Edge 119+, Firefox 120+, Safari 18.2+.
   const gc = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]));
   if (!gc) {
-    fail('This browser is too old for PoleFaster. Use a recent Chrome or Edge.');
+    fail('This browser is too old for PoleFaster. Use a recent version of Chrome.');
   } else {
     try {
       await import('./bridge.mjs');

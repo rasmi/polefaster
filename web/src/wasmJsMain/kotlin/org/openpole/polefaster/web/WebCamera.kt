@@ -147,7 +147,7 @@ class WebCamera(
             _state.value = SourceState.Failed(NO_FIRMWARE)
             return
         }
-        val p = open("stock") ?: run { _state.value = SourceState.Failed(CANT_OPEN); return }
+        val p = open("stock") ?: run { _state.value = SourceState.Failed(REPLUG); return }
         val t0 = TimeSource.Monotonic.markNow()
         try {
             // Never sends the loader request to anything but the bare chip: PoleMasterControl checks.
@@ -171,7 +171,7 @@ class WebCamera(
 
     private suspend fun openStream() {
         _state.value = SourceState.Starting
-        val p = open("openpole") ?: run { _state.value = SourceState.Failed(CANT_OPEN); return }
+        val p = open("openpole") ?: run { _state.value = SourceState.Failed(REPLUG); return }
         try {
             PoleMasterControl.startStream(p, exposureUs, gain)
         } catch (e: Throwable) {
@@ -223,11 +223,10 @@ class WebCamera(
     private companion object {
         const val QUEUED = 100
         const val READ_SIZE = 16 * 1024
-        const val REPLUG = "Unplug the PoleMaster, wait a minute, and plug it back in."
-        const val CANT_OPEN = "Unplug the PoleMaster, wait a minute, and plug it back in. On Linux or Windows, see Setup help first."
+        const val REPLUG = "Unplug the PoleMaster, wait 30 seconds, and plug it back in."
         const val LOST = "Connection lost. Check the cable."
-        const val NO_FIRMWARE = "Reload the page while online, then try again."
-        const val NO_WEBUSB = "This browser can't use USB cameras. Use Chrome or Edge."
+        const val NO_FIRMWARE = "Check your internet connection."
+        const val NO_WEBUSB = "This browser can't use USB cameras. Use Chrome."
     }
 }
 

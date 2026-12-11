@@ -127,7 +127,7 @@ private fun CardBody(s: UiState, a: StepActions) {
             SourceState.NoCamera -> {
                 Title("Plug in your PoleMaster")
                 Actions {
-                    a.connectCamera?.let { Primary("Connect camera", it) }
+                    a.connectCamera?.let { Primary("Detect camera", it) }
                     Secondary("Try a simulated sky", a.useSimulator)
                 }
             }
@@ -135,7 +135,7 @@ private fun CardBody(s: UiState, a: StepActions) {
                 val connect = a.connectCamera
                 if (connect == null) Title("Allow USB access") else {
                     // The web app: with its firmware loaded, the camera is a new device to the browser.
-                    Title("Connect the camera again")
+                    Title("Camera found")
                     Actions { Primary("Connect camera", connect) }
                 }
             }
@@ -152,7 +152,7 @@ private fun CardBody(s: UiState, a: StepActions) {
                 Actions {
                     if (s.kind != SourceKind.CAMERA) Primary("Use the camera", a.useCamera)
                     else {
-                        a.connectCamera?.let { Primary("Connect camera", it) }
+                        a.connectCamera?.let { Primary("Detect camera", it) }
                         Secondary("Try a simulated sky", a.useSimulator)
                         a.openSetup?.let { TextButton(it) { Text("Setup help", color = LocalPalette.current.sky) } }
                     }
