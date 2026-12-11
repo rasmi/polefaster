@@ -18,41 +18,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openpole.polefaster.core.align.AlignmentEngine
 import org.openpole.polefaster.core.align.AutoExposure
-import org.openpole.polefaster.core.align.Circle
 import org.openpole.polefaster.core.align.EngineConfig
-import org.openpole.polefaster.core.align.Guidance
-import org.openpole.polefaster.core.align.GuidanceMath
-import org.openpole.polefaster.core.align.ManualTemplate
 import org.openpole.polefaster.core.align.Phase
 import org.openpole.polefaster.core.align.Snapshot
 import org.openpole.polefaster.core.image.Frame
-import org.openpole.polefaster.core.sky.Astro
 import org.openpole.polefaster.core.sky.Catalog
 import org.openpole.polefaster.core.source.FrameSource
 import org.openpole.polefaster.core.source.SourceState
 import org.openpole.polefaster.sources.SimulatedSource
 import org.openpole.polefaster.ui.FrameImage
 import org.openpole.polefaster.ui.fixed
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.time.TimeSource
 
 enum class SourceKind { CAMERA, SIMULATOR }
-
-enum class ManualStage { TAP_STAR, MATCH_CHART, ADJUST }
-
-class ChartDot(val x: Float, val y: Float, val mag: Float, val name: String?)
-
-/** The by-hand fallback: three taps for the axis, then a star chart lined up on the image. */
-data class ManualUi(
-    val stage: ManualStage,
-    val taps: List<DoubleArray>,
-    val axis: DoubleArray?,
-    val chart: List<ChartDot>,
-    val poleX: Double,
-    val poleY: Double,
-    val guidance: Guidance?,
-)
 
 data class UiState(
     val kind: SourceKind = SourceKind.CAMERA,
@@ -66,12 +45,9 @@ data class UiState(
     val settings: AppSettings = AppSettings(),
     val place: Place? = null,
     val gpsFix: Boolean = false,
-    val manual: ManualUi? = null,
     val showGuide: Boolean = false,
     val showSettings: Boolean = false,
     val showTesting: Boolean = false,
-    /** Seconds the sky has gone unsolved, for suggesting the manual mode. */
-    val unsolvedSeconds: Int = 0,
     val savedSession: SavedSession? = null,
     val locationStatus: LocationStatus = LocationStatus.OK,
     /** Waiting for a location has gone on long enough to offer typing it in. */
@@ -94,7 +70,7 @@ private const val AE_START_GAIN = 50
 /**
  * The alignment flow behind the screens, shared by the Android app and the
  * web app: it feeds frames from the camera (or the simulated sky) through the
- * alignment engine, runs auto-exposure, the manual fallback and the haptic
+ * alignment engine, runs auto-exposure and the haptic
  * cues, and publishes a [UiState]. Each platform supplies the camera and the
  * device services; Android wraps this in a ViewModel.
  */
@@ -121,9 +97,6 @@ class AlignController(
     private val ae = AutoExposure()
     private var started = false
     private var gps: Place? = null
-    /** Time of the last solved frame (or of the first frame), for the "can't solve" hint. */
-    private var sinceMs = 0L
-    private var template: ManualTemplate? = null
     private val recent = ArrayDeque<Frame>()
     private val clock = TimeSource.Monotonic.markNow()
     /** Milliseconds since this controller started, on a clock that only moves forward. */
@@ -219,9 +192,7 @@ class AlignController(
     private fun switchTo(s: FrameSource, kind: SourceKind) {
         source.stop()
         source = s
-        _ui.update { it.copy(kind = kind, snapshot = null, image = null, manual = null, savedSession = null) }
-        template = null
-        sinceMs = 0L
+        _ui.update { it.copy(kind = kind, snapshot = null, image = null, savedSession = null) }
         scope.launch(worker) {
             engine?.updateConfig(engineConfig(_ui.value))
             engine?.restart()
@@ -266,15 +237,11 @@ class AlignController(
             updateSettings { it.copy(savedAxis = axis) }
         }
         record(frame, snap)
-        val manual = st.manual?.let { manualStep(it, snap, frame) }
         val image = render(frame, snap, st.settings.redNight)
-        if (sinceMs == 0L || snap.solution != null) sinceMs = frame.timeMs
-        val unsolved = ((frame.timeMs - sinceMs) / 1000).toInt()
         _ui.update {
             it.copy(
                 snapshot = snap, image = image, imageWidth = frame.width, imageHeight = frame.height,
-                exposureMs = frame.exposureUs / 1000, gain = frame.gain, manual = manual,
-                unsolvedSeconds = unsolved,
+                exposureMs = frame.exposureUs / 1000, gain = frame.gain,
             )
         }
         if (snap.phase == Phase.DONE && lastPhase != Phase.DONE) scope.launch(Dispatchers.Default) { feedback.arrived() }
@@ -321,64 +288,7 @@ class AlignController(
     fun restart() {
         // In the simulator, a fresh mount that is far out again.
         if (simulator != null) { useSimulator(); return }
-        scope.launch(worker) { engine?.restart(); _ui.update { it.copy(manual = null) } }
-    }
-
-    // ---- Manual fallback ----
-
-    fun startManual() {
-        val st = _ui.value
-        val t = nowMs()
-        val north = st.snapshot?.north ?: ((skyPlace(st)?.lat ?: 1.0) >= 0)
-        val pole = Astro.cip(t).let { if (north) it else -it }
-        val sol = st.snapshot?.solution
-        template = ManualTemplate(catalog.forDate(t, north), pole, st.imageWidth, st.imageHeight, sol?.scaleArcsec ?: 30.0, sol?.wcs?.parity ?: 1)
-        _ui.update { it.copy(manual = ManualUi(ManualStage.TAP_STAR, emptyList(), null, chartDots(), template!!.poleX, template!!.poleY, null)) }
-    }
-
-    fun stopManual() { template = null; _ui.update { it.copy(manual = null) } }
-
-    /** A tap on the image while in manual mode, in image pixels. */
-    fun manualTap(x: Double, y: Double) {
-        val m = _ui.value.manual ?: return
-        if (m.stage != ManualStage.TAP_STAR) return
-        // Snap to the nearest detected star.
-        val star = _ui.value.snapshot?.detection?.stars?.minByOrNull { hypot(it.x - x, it.y - y) }
-            ?.takeIf { hypot(it.x - x, it.y - y) < 40 }
-        val p = star?.let { doubleArrayOf(it.x, it.y) } ?: doubleArrayOf(x, y)
-        val taps = m.taps + listOf(p)
-        if (taps.size < 3) { _ui.update { it.copy(manual = m.copy(taps = taps)) }; return }
-        val center = Circle.through(taps[0], taps[1], taps[2])
-        if (center == null) { _ui.update { it.copy(manual = m.copy(taps = emptyList())) }; return }
-        _ui.update { it.copy(manual = m.copy(taps = taps, axis = center, stage = ManualStage.MATCH_CHART)) }
-    }
-
-    fun manualUndoTaps() { _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(taps = emptyList(), axis = null, stage = ManualStage.TAP_STAR)) } } }
-
-    /** Drag or turn the chart (pixels and radians, from gestures). */
-    fun moveChart(dx: Double, dy: Double, rotate: Double) {
-        val t = template ?: return
-        t.poleX += dx; t.poleY += dy; t.rotation += rotate
-        _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(chart = chartDots(), poleX = t.poleX, poleY = t.poleY)) } }
-    }
-
-    fun chartMatched() { _ui.value.manual?.let { m -> _ui.update { it.copy(manual = m.copy(stage = ManualStage.ADJUST)) } } }
-
-    private fun chartDots(): List<ChartDot> {
-        val t = template ?: return emptyList()
-        return t.chart.map { c -> val p = t.toPixel(c); ChartDot(p[0].toFloat(), p[1].toFloat(), c.mag, c.name) }
-    }
-
-    private fun manualStep(m: ManualUi, snap: Snapshot, frame: Frame): ManualUi {
-        val t = template ?: return m
-        if (m.stage == ManualStage.ADJUST) t.follow(snap.detection.stars)
-        val axis = m.axis
-        val st = _ui.value
-        val guidance = if (m.stage == ManualStage.ADJUST && axis != null) {
-            val zen = skyPlace(st)?.let { GuidanceMath.zenithGcrs(frame.timeMs, it.lat, it.lon) }
-            GuidanceMath.compute(t.toWcs(), axis[0], axis[1], t.pole, zen)
-        } else null
-        return m.copy(chart = chartDots(), poleX = t.poleX, poleY = t.poleY, guidance = guidance)
+        scope.launch(worker) { engine?.restart() }
     }
 
     // ---- Settings ----
@@ -411,8 +321,8 @@ class AlignController(
         var last: Double? = null
         _ui.map { st ->
             val s = st.snapshot
-            val g = st.manual?.guidance ?: s?.guidance
-            val active = g?.altArcmin != null && (st.manual?.stage == ManualStage.ADJUST || s?.phase == Phase.ADJUST)
+            val g = s?.guidance
+            val active = g?.altArcmin != null && s?.phase == Phase.ADJUST
             if (active) g!!.totalArcmin else null
         }.distinctUntilChanged().collect { err ->
             val prev = last

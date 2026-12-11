@@ -31,9 +31,6 @@ It works fully offline and needs no Google Play Services.
   says a turn helped, a heavier click says it made things worse, and a
   buzz says you're there.
 
-If the sky can't be recognised (haze, bright moon), a manual mode uses three
-taps on one star for the axis and a catalog star chart that you line up by hand.
-
 ## Building
 
 You need JDK 17 or newer, the Android SDK, and SDCC 4.2.0 for the firmware

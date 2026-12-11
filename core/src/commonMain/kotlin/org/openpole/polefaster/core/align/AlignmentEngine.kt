@@ -118,14 +118,6 @@ class AlignmentEngine(private val catalog: Catalog, config: EngineConfig = Engin
         phase = if (lastSolution != null) Phase.AXIS else Phase.SEARCHING
     }
 
-    /** Use an axis found by hand (three taps on one star). */
-    fun setAxis(x: Double, y: Double) {
-        val s = lastSolution
-        axis = AxisCalibration(x, y, s?.scaleArcsec ?: 0.0, s?.wcs?.parity ?: 0)
-        usingSaved = false; resetHold(); result = null
-        phase = Phase.ADJUST
-    }
-
     /** Go back to adjusting after reaching the target. */
     private fun resetAxisSearch() { axisRef = null; axisRefSolution = null; pendingAxis = null }
     private fun resetHold() { holdCount = 0; lastGuidance = null; shown = null }

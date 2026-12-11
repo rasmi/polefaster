@@ -77,7 +77,6 @@ private fun start(scope: kotlinx.coroutines.CoroutineScope, stars: ByteArray) {
     }
     val steps = StepActions(
         useSimulator = vm::useSimulator, useCamera = vm::useCamera,
-        startManual = vm::startManual, stopManual = vm::stopManual, undoTaps = vm::manualUndoTaps, chartMatched = vm::chartMatched,
         remeasureAxis = vm::remeasureAxis, restart = { vm.restart() },
         openSettings = { vm.showSettings(true) },
         fixLocation = fixLocation,
@@ -111,7 +110,6 @@ private fun start(scope: kotlinx.coroutines.CoroutineScope, stars: ByteArray) {
             } else {
                 AlignScreen(
                     s, steps,
-                    onTap = vm::manualTap, onChartMove = vm::moveChart,
                     bar = BarActions(
                         info = { vm.showGuide(true) }, settings = { vm.showSettings(true) },
                         night = { vm.updateSettings { it.copy(redNight = !it.redNight) } },
@@ -122,6 +120,8 @@ private fun start(scope: kotlinx.coroutines.CoroutineScope, stars: ByteArray) {
             }
         }
     }
+    document.getElementById("loading")?.remove()
+}
 
 /** Runs [block], trying again after 0.5, 1 and 2 seconds if it throws. */
 private suspend fun <T> retrying(block: suspend () -> T): T {
@@ -130,6 +130,4 @@ private suspend fun <T> retrying(block: suspend () -> T): T {
         try { return block() } catch (e: Throwable) { delay(wait); wait *= 2 }
     }
     return block()
-}
-    document.getElementById("loading")?.remove()
 }

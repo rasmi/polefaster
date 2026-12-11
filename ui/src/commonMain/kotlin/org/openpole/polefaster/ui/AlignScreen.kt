@@ -36,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import org.openpole.polefaster.ManualStage
 import org.openpole.polefaster.UiState
 
 /**
@@ -47,15 +46,12 @@ import org.openpole.polefaster.UiState
 fun AlignScreen(
     s: UiState,
     steps: StepActions,
-    onTap: (Double, Double) -> Unit,
-    onChartMove: (Double, Double, Double) -> Unit,
     bar: BarActions,
 ) {
     val transform = remember { ViewTransform() }
     // A new start (or a new source) goes back to the automatic view.
     val fresh = s.snapshot?.phase.let { it == null || it == Phase.SEARCHING }
     LaunchedEffect(fresh) { if (fresh) transform.reset() }
-    val tap: (Double, Double) -> Unit = { x, y -> if (s.manual?.stage == ManualStage.TAP_STAR) onTap(x, y) }
     // The sky fills the whole screen; the buttons and the card float over it. The view frames
     // the band between them, and follows the card's top as the card grows or shrinks.
     val density = LocalDensity.current
@@ -66,7 +62,7 @@ fun AlignScreen(
     val bottom = if (cardTop.isNaN()) WindowInsets.safeDrawing.getBottom(density) + with(density) { 120.dp.toPx() } else screen.bottom - cardTop
     val insetBottom by animateFloatAsState(bottom, spring(stiffness = Spring.StiffnessLow), label = "insetBottom")
     Box(Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { screen = it.boundsInWindow() }) {
-        LiveView(s, transform, tap, onChartMove, insetTop = top, insetBottom = insetBottom)
+        LiveView(s, transform, insetTop = top, insetBottom = insetBottom)
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(12.dp),
             contentAlignment = Alignment.BottomCenter,

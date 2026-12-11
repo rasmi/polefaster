@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
 
         val steps = StepActions(
             useSimulator = vm::useSimulator, useCamera = vm::useCamera,
-            startManual = vm::startManual, stopManual = vm::stopManual, undoTaps = vm::manualUndoTaps, chartMatched = vm::chartMatched,
             remeasureAxis = vm::remeasureAxis, restart = { vm.restart() },
             openSettings = { vm.showSettings(true) },
             fixLocation = ::fixLocation,
@@ -96,7 +95,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     AlignScreen(
                         s, steps,
-                        onTap = vm::manualTap, onChartMove = vm::moveChart,
                         bar = BarActions(
                             info = { vm.showGuide(true) }, settings = { vm.showSettings(true) },
                             night = { vm.updateSettings { it.copy(redNight = !it.redNight) } },

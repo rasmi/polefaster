@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.openpole.polefaster.ManualStage
 import org.openpole.polefaster.UiState
 import org.openpole.polefaster.core.align.Guidance
 import org.openpole.polefaster.core.align.Phase
@@ -94,8 +93,6 @@ private class HeldFrame {
 fun LiveView(
     state: UiState,
     transform: ViewTransform,
-    onTap: (Double, Double) -> Unit,
-    onChartMove: (Double, Double, Double) -> Unit,
     modifier: Modifier = Modifier,
     /** Shows the camera details from the start, for screenshots. */
     detailsShown: Boolean = false,
@@ -108,23 +105,21 @@ fun LiveView(
     val p = LocalPalette.current
     val text = rememberTextMeasurer(cacheSize = 32)
     val snap = state.snapshot
-    val manual = state.manual
     val iw = state.imageWidth.toFloat(); val ih = state.imageHeight.toFloat()
-    val chartMode = manual?.stage == ManualStage.MATCH_CHART
 
-    val g = manual?.guidance ?: snap?.guidance
-    val tgtX = (g?.targetX ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleX ?: snap?.polePx?.get(0))?.toFloat()
-    val tgtY = (g?.targetY ?: manual?.takeIf { it.stage != ManualStage.TAP_STAR }?.poleY ?: snap?.polePx?.get(1))?.toFloat()
+    val g = snap?.guidance
+    val tgtX = (g?.targetX ?: snap?.polePx?.get(0))?.toFloat()
+    val tgtY = (g?.targetY ?: snap?.polePx?.get(1))?.toFloat()
     val ease = spring<Float>(stiffness = Spring.StiffnessMediumLow)
     // Springs, not fixed-length tweens: they follow a target that moves every frame without restarting.
-    val axisPx = manual?.axis ?: snap?.axisPx
+    val axisPx = snap?.axisPx
     // The axis glides from frame to frame; the pole is drawn where it is, pinned in the middle.
     val axisDx by animateFloatAsState(if (axisPx != null && tgtX != null) axisPx[0].toFloat() - tgtX else 0f, ease, label = "axisDx")
     val axisDy by animateFloatAsState(if (axisPx != null && tgtY != null) axisPx[1].toFloat() - tgtY else 0f, ease, label = "axisDy")
     val ringError = g?.totalArcmin?.toFloat()
     val placeMemory = remember { mutableMapOf<String, Offset>() }
 
-    val adjusting = g != null && (manual?.stage == ManualStage.ADJUST || snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE)
+    val adjusting = g != null && (snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE)
     // Orientation: while adjusting with a location, the view turns so the zenith is up on the
     // screen (and mirrors if the camera image is flipped). Then "Down" points down the screen and
     // "Right" points right, like the mount in front of you.
@@ -143,9 +138,8 @@ fun LiveView(
         rotate(Offset(rightV[0].toFloat(), rightV[1].toFloat()), unwrapped[0]).x < 0f
     val angle by animateFloatAsState(unwrapped[0], spring(stiffness = Spring.StiffnessMedium), label = "angle")
     val oriented = mirror || abs(wrapPi(angle)) > 1e-3f
-    /** Image axes to screen axes, and back. */
+    /** Image axes to screen axes. */
     fun m(v: Offset, a: Float = angle): Offset = rotate(v, a).let { if (mirror) Offset(-it.x, it.y) else it }
-    fun mInv(v: Offset): Offset = rotate(if (mirror) Offset(-v.x, v.y) else v, -angle)
     // Known while composing, so the very first frame is already framed.
     val canvasSize = IntSize(constraints.maxWidth, constraints.maxHeight)
     // The image covers the whole view (cropping its sides on a phone); pinching out shows all of it.
@@ -158,7 +152,7 @@ fun LiveView(
     // The pole's and the axis's names help at first; once a turn has moved the axis, they fade
     // away for good (until the next time round).
     val names = remember { floatArrayOf(Float.NaN, Float.NaN, 0f) }
-    if (manual?.stage == ManualStage.ADJUST || snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE) {
+    if (snap?.phase == Phase.ADJUST || snap?.phase == Phase.DONE) {
         if (axisPx != null && tgtX != null && tgtY != null) {
             val dx = axisPx[0].toFloat() - tgtX; val dy = axisPx[1].toFloat() - tgtY
             if (names[0].isNaN()) { names[0] = dx; names[1] = dy }
@@ -262,10 +256,6 @@ fun LiveView(
         }
     }
 
-    val tapState = rememberUpdatedState(onTap)
-    val moveState = rememberUpdatedState(onChartMove)
-    val chartState = rememberUpdatedState(chartMode)
-
     fun zoomNow(): Float = if (autoFrame == null || blend == 0f) transform.zoom else transform.zoom + (autoZoom - transform.zoom) * blend
     fun panNow(): Offset {
         val s = baseScale() * zoomNow()
@@ -291,17 +281,10 @@ fun LiveView(
         val c = viewCenter()
         return c + m(Offset((x - iw / 2) * s, (y - ih / 2) * s)) + pan
     }
-    fun toImage(o: Offset): Offset {
-        val s = baseScale() * zoomNow(); val pan = panNow()
-        val c = viewCenter()
-        val v = mInv((o - c - pan) / s)
-        return Offset(v.x + iw / 2, v.y + ih / 2)
-    }
     val autoState = rememberUpdatedState(autoOn)
     val followState = rememberUpdatedState(::follow)
     val zoomState = rememberUpdatedState(::zoomNow)
     val panState = rememberUpdatedState(::panNow)
-    val toImageState = rememberUpdatedState(::toImage)
 
     // The gestures outlive a composition: they read the size and insets through these.
     val baseScaleState = rememberUpdatedState(::baseScale)
@@ -313,24 +296,19 @@ fun LiveView(
             .fillMaxSize()
             .clipToBounds()
             .pointerInput(Unit) {
-                detectTransformGestures { centroid, panBy, zoomBy, rotation ->
-                    if (chartState.value) {
-                        val s = baseScaleState.value() * transform.zoom
-                        moveState.value(panBy.x / s.toDouble(), panBy.y / s.toDouble(), toRadians(rotation.toDouble()))
-                    } else {
-                        if (autoState.value) {
-                            // Take over from the auto zoom where it is now.
-                            transform.zoom = zoomState.value(); transform.pan = panState.value(); transform.auto = false
-                        }
-                        transform.touchedMs = uptimeMs()
-                        val minZoom = minZoomState.value()
-                        val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom, transform.zoom), MAX_ZOOM)
-                        val k = newZoom / transform.zoom
-                        val c = viewCenterState.value()
-                        transform.pan = (transform.pan - (centroid - c)) * k + (centroid - c) + panBy
-                        transform.zoom = newZoom
-                        if (newZoom <= minZoom) transform.pan = Offset.Zero
+                detectTransformGestures { centroid, panBy, zoomBy, _ ->
+                    if (autoState.value) {
+                        // Take over from the auto zoom where it is now.
+                        transform.zoom = zoomState.value(); transform.pan = panState.value(); transform.auto = false
                     }
+                    transform.touchedMs = uptimeMs()
+                    val minZoom = minZoomState.value()
+                    val newZoom = (transform.zoom * zoomBy).coerceIn(min(minZoom, transform.zoom), MAX_ZOOM)
+                    val k = newZoom / transform.zoom
+                    val c = viewCenterState.value()
+                    transform.pan = (transform.pan - (centroid - c)) * k + (centroid - c) + panBy
+                    transform.zoom = newZoom
+                    if (newZoom <= minZoom) transform.pan = Offset.Zero
                 }
             }
             .pointerInput(Unit) {
@@ -341,7 +319,6 @@ fun LiveView(
                         tryAwaitRelease()
                         show.cancel(); holding = false
                     },
-                    onTap = { o -> val i = toImageState.value(o); tapState.value(i.x.toDouble(), i.y.toDouble()) },
                     // Back to the automatic view, however it was zoomed or panned.
                     onDoubleTap = { followState.value() },
                 )
@@ -393,20 +370,6 @@ fun LiveView(
                 ink.text(layout, placer.place("star ${l.name}", layout.size, listOf(right, -right, -down, down).map { placer.centre(o, it, d, layout.size) }, o))
             }
         }
-        // Manual chart.
-        if (manual != null && manual.stage != ManualStage.TAP_STAR) {
-            manual.chart.forEach { c ->
-                val o = toScreen(c.x, c.y)
-                val r = unit * max(0.8f, 3.2f - 0.45f * c.mag)
-                ink.ring(p.sky, r, o, unit * 0.35f)
-                if (c.name != null && c.mag < 4.5f) ink.text(text.measure(c.name, labelStyle), o + Offset(r + unit, -unit * 1.2f))
-            }
-        }
-        manual?.taps?.forEachIndexed { i, t ->
-            val o = toScreen(t[0].toFloat(), t[1].toFloat())
-            ink.ring(p.sky, unit * 3f, o, unit * 0.4f)
-            ink.text(text.measure("${i + 1}", labelStyle), o + Offset(unit * 3.4f, -unit * 3.4f))
-        }
 
         val within = adjusting && (ringError ?: 99f) < state.settings.thresholdArcmin
         val tColor = if (within) p.good else p.sky
@@ -453,7 +416,7 @@ fun LiveView(
                 placer.placeIfClear("axis", label.size, spots, axisO)?.let { ink.text(label, it) }
             }
         }
-        if (tgtX != null && axisO != null && (adjusting && snap?.solution != null || manual?.stage == ManualStage.ADJUST)) {
+        if (tgtX != null && axisO != null && (adjusting && snap?.solution != null)) {
             ink.layer()
             // The arrows need a location; until there is one the card says it is waiting.
             if (!within && g?.upPx != null) boltArrows(ink, placer, labels, g!!, g.upPx?.let { m(Offset(it[0].toFloat(), it[1].toFloat())) }, axisO, pole, text, tColor, unit)

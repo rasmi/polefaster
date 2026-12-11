@@ -96,17 +96,3 @@ object AxisFit {
         return worst
     }
 }
-
-/** Circle through three taps of the same star at different RA angles: the manual axis. */
-object Circle {
-    fun through(p1: DoubleArray, p2: DoubleArray, p3: DoubleArray): DoubleArray? {
-        val ax = p1[0]; val ay = p1[1]; val bx = p2[0]; val by = p2[1]; val cx = p3[0]; val cy = p3[1]
-        val d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
-        if (abs(d) < 1e-9) return null
-        val a2 = ax * ax + ay * ay; val b2 = bx * bx + by * by; val c2 = cx * cx + cy * cy
-        return doubleArrayOf(
-            (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d,
-            (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d,
-        )
-    }
-}

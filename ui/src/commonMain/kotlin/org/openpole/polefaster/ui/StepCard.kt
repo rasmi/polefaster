@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.openpole.polefaster.ManualStage
 import org.openpole.polefaster.SourceKind
 import org.openpole.polefaster.LocationStatus
 import org.openpole.polefaster.UiState
@@ -59,10 +58,6 @@ import kotlin.math.roundToInt
 class StepActions(
     val useSimulator: () -> Unit,
     val useCamera: () -> Unit,
-    val startManual: () -> Unit,
-    val stopManual: () -> Unit,
-    val undoTaps: () -> Unit,
-    val chartMatched: () -> Unit,
     val remeasureAxis: () -> Unit,
     val restart: () -> Unit,
     val openSettings: () -> Unit,
@@ -96,7 +91,6 @@ fun StepCard(state: UiState, a: StepActions, modifier: Modifier = Modifier) {
 
 private fun cardKey(s: UiState): String = when {
     s.source !is SourceState.Streaming -> "source-${s.source::class.simpleName}"
-    s.manual != null -> "manual-${s.manual.stage}"
     else -> "phase-${s.snapshot?.phase}"
 }
 
@@ -167,14 +161,10 @@ private fun CardBody(s: UiState, a: StepActions) {
         Title("Starting…")
         return
     }
-    if (s.manual != null) { ManualBody(s, a); return }
     when (snap.phase) {
         Phase.SEARCHING -> {
             Title("Finding the pole…")
             snap.problem?.let { Body(it.message) }
-            if (s.unsolvedSeconds > 20 && snap.detection.stars.size >= 3) {
-                Actions { Secondary("Line up by hand", a.startManual) }
-            }
         }
         Phase.AXIS -> {
             val rot = abs(snap.rotationDeg)
@@ -261,46 +251,13 @@ private fun Readout(g: Guidance, threshold: Double) {
     }
 }
 
-@Composable
-private fun ManualBody(s: UiState, a: StepActions) {
-    val m = s.manual!!
-    when (m.stage) {
-        ManualStage.TAP_STAR -> {
-            Title(
-                when (m.taps.size) {
-                    0 -> "Tap a bright star"
-                    1 -> "Rotate RA about 30°, then tap the same star"
-                    else -> "Rotate again and tap it once more"
-                },
-            )
-            Actions {
-                if (m.taps.isNotEmpty()) Secondary("Start over", a.undoTaps)
-                Secondary("Cancel", a.stopManual)
-            }
-        }
-        ManualStage.MATCH_CHART -> {
-            Title("Line up the chart with the stars")
-            Body("Drag and twist with two fingers.")
-            Actions {
-                Primary("Done", a.chartMatched)
-                Secondary("Cancel", a.stopManual)
-            }
-        }
-        ManualStage.ADJUST -> {
-            val g = m.guidance
-            if (g == null) Title("Adjust the bolts") else Readout(g, s.settings.thresholdArcmin)
-            Actions { Secondary("Cancel", a.stopManual) }
-        }
-    }
-}
-
 /** The simulated mount's controls, always on one row, with a quiet note at the bottom. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SimControls(s: UiState, a: StepActions) {
     val p = LocalPalette.current
     // Each bolt turns by a share of its own part of the error, so a turn never wildly overshoots.
-    val g = s.manual?.guidance ?: s.snapshot?.guidance
+    val g = s.snapshot?.guidance
     val err = g?.totalArcmin ?: 30.0
     fun step(part: Double?) = ((part?.let { abs(it) } ?: err) * 0.4).coerceIn(0.5, 20.0)
     val altStep = step(g?.altArcmin); val azStep = step(g?.azArcmin)

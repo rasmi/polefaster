@@ -37,7 +37,7 @@ import org.robolectric.RobolectricTestRunner
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreensTest {
-    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
+    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val start = 1796360400000L
 
     private fun session(lat: Double = 52.0, lon: Double = 5.0, located: Boolean = true): List<Pair<Snapshot, Frame>> {
@@ -79,13 +79,13 @@ class ScreensTest {
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
         val close = run.last { it.first.phase == Phase.ADJUST }
         val done = run.last()
-        shot("1-plug-in") { PoleFasterTheme(true) { AlignScreen(UiState(settings = AppSettings(guideSeen = true)), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("2-axis") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("3-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), { _, _ -> }, { _, _, _ -> }, detailsShown = true) } }
+        shot("1-plug-in") { PoleFasterTheme(true) { AlignScreen(UiState(settings = AppSettings(guideSeen = true)), noop, bar) } }
+        shot("2-axis") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second), noop, bar) } }
+        shot("3-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, bar) } }
+        shot("4-adjust-close") { PoleFasterTheme(true) { AlignScreen(state(close.first, close.second), noop, bar) } }
+        shot("5-done") { PoleFasterTheme(true) { AlignScreen(state(done.first, done.second), noop, bar) } }
+        shot("6-adjust-plain") { PoleFasterTheme(false) { AlignScreen(state(adjust.first, adjust.second, red = false), noop, bar) } }
+        shot("3b-adjust-held") { PoleFasterTheme(true) { org.openpole.polefaster.ui.LiveView(state(adjust.first, adjust.second).copy(exposureMs = 1000, gain = 50), org.openpole.polefaster.ui.ViewTransform(), detailsShown = true) } }
         shot("7-guide") { PoleFasterTheme(true) { GuideScreen(BuildConfig.VERSION_NAME, {}) } }
         shot("10-settings") { PoleFasterTheme(true) { settings(state(adjust.first, adjust.second)) } }
         shot("11-testing") { PoleFasterTheme(true) { TestingSheet(state(adjust.first, adjust.second), TestingActions({}, {}, {}, {})) } }
@@ -93,7 +93,7 @@ class ScreensTest {
             val typed = st.copy(settings = st.settings.copy(manualLat = -33.87, manualLon = 151.21))
             shot("10b-settings-typed") { PoleFasterTheme(true) { settings(typed) } }
         }
-        shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("8-searching") { PoleFasterTheme(true) { AlignScreen(state(searching.first, searching.second).copy(snapshot = null), noop, bar) } }
     }
 
     @Test
@@ -103,8 +103,8 @@ class ScreensTest {
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
         val sydney = Place(-33.9, 151.2, true)
         val axis = run.first { it.first.phase == Phase.AXIS && it.first.solution != null }
-        shot("2b-axis-south") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("2b-axis-south") { PoleFasterTheme(true) { AlignScreen(state(axis.first, axis.second, place = sydney), noop, bar) } }
+        shot("3c-adjust-south") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = sydney), noop, bar) } }
     }
 
     @Test
@@ -112,12 +112,12 @@ class ScreensTest {
         // Without a location the bolt step waits, and so does the simulator.
         val run = session(located = false)
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
-        shot("3d-adjust-no-location") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = null), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("3d-adjust-no-location") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second, place = null), noop, bar) } }
         val waiting = UiState(kind = SourceKind.SIMULATOR, source = SourceState.Starting, settings = AppSettings(guideSeen = true))
-        shot("8b-sim-waiting") { PoleFasterTheme(true) { AlignScreen(waiting, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("8b2-location-slow") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationSlow = true), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("8c-location-not-allowed") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.NOT_ALLOWED), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
-        shot("8d-location-off") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.OFF), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("8b-sim-waiting") { PoleFasterTheme(true) { AlignScreen(waiting, noop, bar) } }
+        shot("8b2-location-slow") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationSlow = true), noop, bar) } }
+        shot("8c-location-not-allowed") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.NOT_ALLOWED), noop, bar) } }
+        shot("8d-location-off") { PoleFasterTheme(true) { AlignScreen(waiting.copy(locationStatus = LocationStatus.OFF), noop, bar) } }
     }
 
     @Test
@@ -125,7 +125,7 @@ class ScreensTest {
     fun unfolded() {
         val run = session()
         val adjust = run.first { it.first.phase == Phase.ADJUST && it.first.guidanceSteady }
-        shot("9-unfolded-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        shot("9-unfolded-adjust") { PoleFasterTheme(true) { AlignScreen(state(adjust.first, adjust.second), noop, bar) } }
     }
 
     private val settingsNoop = SettingsActions({}, {}, {}, {})

@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class FramingTest {
     @get:Rule val rule = createComposeRule()
-    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
+    private val noop = StepActions({}, {}, {}, {}, {}, {}, {}, { _, _ -> })
     private val bar = BarActions({}, {}, {})
 
     private fun state(s: Snapshot, f: Frame, place: Place) = UiState(
@@ -54,7 +54,7 @@ class FramingTest {
         val place = Place(lat, lon, true)
         var t = 1796360400000L
         var shown by mutableStateOf<UiState?>(null)
-        rule.setContent { PoleFasterTheme(true) { shown?.let { AlignScreen(it, noop, { _, _ -> }, { _, _, _ -> }, bar) } } }
+        rule.setContent { PoleFasterTheme(true) { shown?.let { AlignScreen(it, noop, bar) } } }
         fun show(name: String, s: Snapshot, f: Frame) {
             shown = state(s, f, place)
             rule.waitForIdle()
@@ -103,7 +103,7 @@ class FramingTest {
         val first = sim.render(t, 1_000_000); t += 1000
         last = engine.process(first)
         var shown by mutableStateOf(state(last!!, first, place))
-        rule.setContent { PoleFasterTheme(true) { AlignScreen(shown, noop, { _, _ -> }, { _, _, _ -> }, bar) } }
+        rule.setContent { PoleFasterTheme(true) { AlignScreen(shown, noop, bar) } }
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         var n = 0
